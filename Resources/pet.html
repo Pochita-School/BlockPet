@@ -1,0 +1,1629 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>블록 펫 앱 시안</title>
+<meta name="claude:search" content="A prototype of a Mac desktop pet app: a small blocky pixel-art original character (a round hamster, a kitten, a plump duck or a goofy frog) walks along the bottom of a fake Mac desktop, jumps onto app windows and the Dock, sits, falls asleep, and reacts to clicks, dragging and app launches. The pet's height is a fixed share of the screen's short side, so it keeps the same proportion on any screen size or ratio. A menu bar picker switches the character and its size, and can load your own 8-frame pixel sprite sheet. A snack menu lets you carry a pixel snack to the pet with the mouse; it eats it and reacts happily, more so for its favourite. Snacks can also be dropped anywhere and the pet goes to eat them; a fullness gauge fills as it eats, and when full it refuses snacks and gets angry if force-fed.">
+<style>
+/* VOICE: 화면 속에 같이 사는 작은 블록 친구. 귀엽고 조용함
+   IDEA: 앱 창 윗변 = 발판. 펫은 그 위를 걷고, 앉고, 뛰어오름
+   PICTURE: 가짜 맥 화면(메뉴 막대, 창 2개, Dock) 위에 24x20 픽셀 캐릭터
+   COLOUR and TYPE: 캐릭터는 따뜻한 원색 블록 + 위쪽 밝게/아래쪽 어둡게 면 음영. 화면 UI는 맥 기본 느낌, Pretendard
+   LAYOUT: 펫 키 = 화면 짧은 변 × 비율(3.5·5·6.5%) → 어떤 화면 크기·비율에서도 같은 비율. 속도·점프·중력도 같은 배율 */
+@import url("https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css");
+:root{color-scheme:light}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;overflow:hidden;font:14px/1.45 Pretendard,-apple-system,system-ui,sans-serif;color:#1d1d1f;-webkit-user-select:none;user-select:none}
+body{background:linear-gradient(160deg,#8ec5ff 0%,#b8a7ff 55%,#ffbccb 100%)}
+button{font:inherit;color:inherit}
+.menubar{position:fixed;inset:0 0 auto 0;height:28px;background:rgba(255,255,255,.55);backdrop-filter:blur(18px);display:flex;align-items:center;gap:18px;padding:0 14px;font-size:13px;z-index:50;white-space:nowrap}
+.menubar .right{margin-left:auto;display:flex;gap:12px;align-items:center}
+.petbtn{border:0;background:rgba(0,0,0,.08);border-radius:6px;padding:2px 9px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.petbtn:focus-visible{outline:2px solid #4b6bff}
+.petbtn canvas{width:24px;height:20px;image-rendering:pixelated}
+.petmenu{position:fixed;top:32px;right:10px;width:262px;max-height:calc(100vh - 40px);overflow:auto;background:rgba(250,250,252,.94);backdrop-filter:blur(20px);border-radius:10px;box-shadow:0 12px 34px rgba(0,0,0,.22);padding:6px;display:none;z-index:60}
+.petmenu.show{display:block}
+.petmenu .lab{padding:4px 8px 2px;color:#6e6e73;font-size:12px}
+.petmenu button{display:flex;align-items:center;gap:10px;width:100%;border:0;background:none;padding:5px 8px;border-radius:6px;text-align:left;cursor:pointer}
+.petmenu button:hover{background:#e6eaff}
+.petmenu button[aria-checked=true]{background:#dfe5ff;font-weight:700}
+.petmenu canvas{width:36px;height:30px;image-rendering:pixelated}
+.petmenu .sizes{display:flex;gap:4px;padding:2px 4px}
+.petmenu .sizes button{justify-content:center}
+.snackmenu{right:auto;width:250px}
+.snackmenu canvas{width:28px;height:28px}
+.snackmenu .fav{margin-left:auto;font-size:11px;color:#e0457b;font-weight:700}
+.drop{position:fixed;left:0;top:0;z-index:38;pointer-events:none;image-rendering:pixelated}
+.gauge[hidden],.pct[hidden],.petbtn canvas[hidden]{display:none}
+.gauge{position:relative;display:inline-block;width:38px;height:9px;margin-left:3px;border-radius:3px;background:rgba(0,0,0,.16);overflow:hidden}
+.gauge b{position:absolute;inset:0 auto 0 0;background:#ff9a3d;border-radius:3px;transition:width .3s}
+.gauge.full b{background:#ff4f6d}
+.pct{font-variant-numeric:tabular-nums;min-width:3.2em;text-align:right;font-size:12px}
+#anger{display:none!important}
+.anger{position:fixed;left:0;top:0;z-index:46;pointer-events:none;display:none;image-rendering:pixelated}
+.anger.show{display:block}
+#snack{position:fixed;left:0;top:0;z-index:47;pointer-events:none;display:none;image-rendering:pixelated}
+#snack.show{display:block}
+body.feeding,body.feeding *{cursor:none!important}
+body.bitten,body.bitten *{cursor:none!important}
+body.bitten .menubar,body.bitten .menubar *,body.bitten .petmenu,body.bitten .petmenu *{cursor:default!important}
+.petmenu .prow{display:flex;align-items:center;gap:2px}
+.petmenu .prow .pick{flex:1}
+.petmenu button.out{width:auto;flex:none;font-size:12px;padding:3px 8px;border:1px solid #cfd2dc;background:#fff}
+.petmenu button.out[aria-pressed=true]{background:#4b6bff;border-color:#4b6bff;color:#fff;font-weight:700}
+.petmenu #allOut{justify-content:center;font-weight:700;color:#4b6bff}
+#fakeCur{position:fixed;left:0;top:0;z-index:45;width:14px;height:21px;pointer-events:none;display:none;transform-origin:7px 20px}
+#fakeCur.show{display:block}
+.petmenu .row{display:flex;gap:6px;align-items:center;padding:3px 8px;flex-wrap:wrap}
+.petmenu input[type=text]{flex:1;border:1px solid #cfd2dc;border-radius:6px;padding:4px 8px;font:inherit;background:#fff;-webkit-user-select:text;user-select:text}
+.petmenu .sw{width:22px!important;height:22px;padding:0!important;border-radius:50%!important;border:2px solid #fff!important;box-shadow:0 0 0 1px rgba(0,0,0,.18);flex:none}
+.petmenu .sw[aria-checked=true]{box-shadow:0 0 0 2px #4b6bff}
+.petmenu .sw.def{background:conic-gradient(#f2b46d,#8ad36b,#9ec5ff,#f0a7c8,#f2b46d)!important}
+.petmenu input[type=color]{width:26px;height:24px;border:0;padding:0;background:none;cursor:pointer}
+.petmenu .lovebar{flex:1;height:8px;border-radius:4px;background:rgba(0,0,0,.12);overflow:hidden}
+.petmenu .lovebar b{display:block;height:100%;background:#ff5c8a;transition:width .3s}
+.love{font-size:12px;color:#e0457b;font-weight:700;font-variant-numeric:tabular-nums}
+.petmenu hr{border:0;border-top:1px solid rgba(0,0,0,.1);margin:6px 4px}
+.win{position:fixed;background:#fff;border-radius:12px;box-shadow:0 18px 50px rgba(30,20,80,.28),0 0 0 .5px rgba(0,0,0,.15);overflow:hidden;z-index:10;transition:transform .28s cubic-bezier(.2,1.4,.4,1),opacity .2s}
+.win.new{transform:scale(.55);opacity:0}
+.win .bar{height:32px;display:flex;align-items:center;gap:10px;padding:0 12px;background:#f4f4f6;border-bottom:1px solid #e3e3e8;cursor:grab;font-size:13px;font-weight:600;color:#444}
+.win .bar:active{cursor:grabbing}
+.dots{display:flex;gap:7px}
+.dots i{width:12px;height:12px;border-radius:50%;display:block}
+.dots i.x{background:#ff5f57;cursor:pointer}
+.dots i.m{background:#febc2e}
+.dots i.f{background:#28c840}
+.win .content{padding:14px;display:grid;gap:8px}
+.line{height:9px;border-radius:5px;background:#e9e9ee}
+.tile{border-radius:10px}
+.dock{position:fixed;left:50%;bottom:8px;transform:translateX(-50%);display:flex;gap:9px;padding:7px 9px;background:rgba(255,255,255,.35);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.55);border-radius:18px;z-index:20}
+.dock button{width:50px;height:50px;border:0;border-radius:12px;font-weight:800;font-size:12px;color:#fff;cursor:pointer;transition:transform .2s;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+.dock button:hover{transform:translateY(-6px) scale(1.1)}
+.dock button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+
+.pet{position:fixed;left:0;top:0;z-index:40;cursor:grab;touch-action:none}
+.pet:focus-visible{outline:2px solid #4b6bff;outline-offset:2px}
+
+.pet.held{cursor:grabbing}
+.pet canvas{display:block;width:100%;height:100%;image-rendering:pixelated;transform-origin:50% 100%}
+.pet.held canvas{transform-origin:50% 0}
+.shadow{position:fixed;z-index:39;height:6px;border-radius:50%;background:rgba(20,10,50,.22);pointer-events:none;transition:opacity .15s}
+.bubble{position:fixed;z-index:45;background:#fff;border:2px solid #2a2140;border-radius:7px;padding:1px 8px;font-weight:800;font-size:14px;pointer-events:none;transform:translate(-50%,-100%);box-shadow:2px 2px 0 #2a2140;white-space:nowrap;opacity:0;transition:opacity .15s}
+.bubble.show{opacity:1}
+.bubble.zz{background:transparent;border:0;box-shadow:none;color:#2a2140;font-size:16px}
+.fx{position:fixed;z-index:46;pointer-events:none;width:14px;height:12px}
+.dizzy{position:fixed;left:0;top:0;z-index:46;pointer-events:none;display:none}
+.dizzy.show{display:block}
+.dizzy i{position:absolute;left:0;top:0;width:var(--d);height:var(--d);background:#ffd23f;box-shadow:0 0 0 1px #2a2140}
+.guide{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:min(440px,calc(100% - 24px));max-height:calc(100% - 60px);overflow:auto;background:rgba(252,252,254,.97);backdrop-filter:blur(20px);border-radius:14px;box-shadow:0 20px 60px rgba(0,0,0,.3);padding:16px 18px;z-index:70;display:none;font-size:13px}
+.guide.show{display:block}
+.guide h2{margin:0 0 6px;font-size:17px}
+.guide p{margin:6px 0}
+.guide ol{margin:6px 0 10px;padding-left:20px}
+.guide .gx{position:absolute;right:8px;top:6px;border:0;background:none;font-size:20px;color:#888;cursor:pointer}
+.guide .sheet{background:repeating-conic-gradient(#eee 0 25%,#fff 0 50%) 0 0/12px 12px;border-radius:8px;padding:8px}
+.guide .sheet canvas{display:block;width:100%;image-rendering:pixelated}
+.guide .cells{display:grid;grid-template-columns:repeat(8,1fr);text-align:center;font-size:10.5px;color:#666;margin-top:4px}
+.guide .gbtns{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 6px}
+.guide .gb{flex:1 1 auto;text-align:center;padding:7px 10px;border-radius:8px;background:#eef0f6;color:#1d1d1f;text-decoration:none;font-weight:600;white-space:nowrap}
+.guide button.gb{border:0;font:inherit;font-weight:600;cursor:pointer}
+.guide .gb[hidden],.guide #dlMsg:empty{display:none}
+.guide .gb.main{background:#4b6bff;color:#fff}
+.guide .small{font-size:12px;color:#666}
+.guide .addr{-webkit-user-select:all;user-select:all;color:#1d1d1f;font-weight:600}
+.note{position:fixed;left:12px;top:38px;width:min(330px,calc(100% - 24px));background:rgba(255,255,255,.82);backdrop-filter:blur(14px);border-radius:12px;padding:10px 12px 10px 14px;font-size:12.5px;z-index:30;box-shadow:0 6px 20px rgba(0,0,0,.12)}
+.note b{font-size:13px}
+.note ul{margin:4px 0 0;padding-left:16px}
+.note button{position:absolute;right:6px;top:4px;border:0;background:none;cursor:pointer;font-size:16px;color:#888}
+/* 맥 앱 안에서: 투명한 화면 위에 펫만. 메뉴는 진짜 메뉴 막대 아이콘 아래에 뜸 */
+html.mac,html.mac body{background:transparent}
+html.mac .menubar,html.mac #windows,html.mac .dock,html.mac .note,html.mac #fakeCur{display:none!important}
+html.mac .petmenu{top:6px;right:auto;max-height:calc(100vh - 20px)}
+/* 간식 칸은 친구 메뉴 안으로 합침: 메뉴 막대에는 칸 하나만 */
+#snackBtn{display:none!important}
+html.mac body.bitten,html.mac body.bitten *{cursor:default!important}
+@media (max-width:640px){.dock button{width:40px;height:40px;font-size:11px}.menubar .hide-s{display:none}}
+</style>
+</head>
+<body>
+<div class="menubar">
+  <b>Finder</b><span class="hide-s">파일</span><span class="hide-s">편집</span><span class="hide-s">보기</span>
+  <div class="right">
+    <button class="petbtn" id="snackBtn" aria-haspopup="menu" aria-expanded="false"><canvas width="8" height="8" style="width:16px;height:16px"></canvas><span>간식</span><span class="gauge" id="gauge" role="meter" aria-label="배부름" aria-valuemin="0" aria-valuemax="100"><b></b></span><span class="pct" id="pct"></span></button>
+    <button class="petbtn" id="petBtn" aria-haspopup="menu" aria-expanded="false"><canvas width="24" height="20"></canvas><span id="petName">보리</span><span class="love" id="loveTop" aria-label="호감도"></span></button>
+    <span id="clock"></span>
+  </div>
+</div>
+<div class="petmenu" id="petMenu" role="menu" aria-label="친구들">
+  <div class="lab">친구들 (꺼냄·넣음을 눌러 바꿔요. 다 넣어 둘 수도 있어요)</div>
+  <div id="speciesList"></div>
+  <button id="allOut">모두 꺼내기</button>
+  <hr>
+  <div class="lab"><b>간식 주기</b> · 동물마다 먹는 간식이 달라요. 골라서 그 동물 입가에 가져가 클릭하거나, 아무 데나 클릭해서 놓아 주세요</div>
+  <div id="snackList"></div>
+  <button id="dropSnack">간식 내려놓기 (Esc)</button>
+  <hr>
+  <div class="lab" id="editLab">이름·색</div>
+  <div class="row"><input type="text" id="nameIn" maxlength="8" aria-label="이름" autocomplete="off"></div>
+  <div class="row" id="colors"></div>
+  <div class="lab" id="loveLab">호감도</div>
+  <div class="row"><span class="lovebar" role="meter" aria-label="호감도" aria-valuemin="0" aria-valuemax="100" id="loveBar"><b></b></span></div>
+  <hr>
+  <div class="lab">크기 (화면 짧은 변 기준, 모두 같이)</div>
+  <div class="sizes" id="sizes"></div>
+  <hr>
+  <button id="guideBtn">내 캐릭터 만들어 보내기…</button>
+  <button id="hungryTest">테스트: 모두 바로 배고프게 (넣어 둔 친구는 0%가 돼서 튀어나와요)</button>
+  <button id="updBtn" hidden>업데이트 확인</button>
+  <button id="quitBtn" hidden>블록 펫 끝내기</button>
+  <div class="lab" id="keyNote" hidden>펫을 누르거나, control + option + P 를 눌러도 이 메뉴가 열려요</div>
+</div>
+
+<div class="petmenu snackmenu" id="snackMenu" aria-hidden="true"></div>
+<canvas id="snack" width="8" height="8"></canvas>
+<svg id="anger" viewBox="0 0 7 7" shape-rendering="crispEdges" aria-hidden="true"><path fill="#ff3b4e" d="M1 0h1v2H0V1h1zM5 0h1v1h1v1H5zM0 5h2v2H1V6H0zM5 5h2v1H6v1H5z"/></svg>
+
+<div class="guide" id="guide" role="dialog" aria-modal="false" aria-labelledby="guideTitle">
+  <button class="gx" id="guideX" aria-label="닫기">×</button>
+  <h2 id="guideTitle">내 캐릭터 만들어 보내기</h2>
+  <p>직접 그린 픽셀 캐릭터를 메일로 보내 주시면 다음 업데이트에 친구로 넣어 드려요.</p>
+  <ol>
+    <li><b>PNG</b>, 배경은 투명하게</li>
+    <li>한 칸 <b>24×20px</b>, 가로로 <b>8칸</b> 붙여서 전체 <b>192×20px</b></li>
+    <li>모든 칸이 <b>오른쪽</b>을 보고, 발이 칸 맨 아래에 닿게</li>
+    <li>칸 순서: 서기 · 걷기1 · 걷기2 · 앉기 · 자기 · 점프 · 들림 · 기쁨</li>
+  </ol>
+  <div class="sheet"><canvas id="sheetEx" width="192" height="20" aria-label="햄스터로 만든 예시 시트"></canvas>
+    <div class="cells"><span>서기</span><span>걷기1</span><span>걷기2</span><span>앉기</span><span>자기</span><span>점프</span><span>들림</span><span>기쁨</span></div></div>
+  <div class="gbtns">
+    <button type="button" class="gb" id="tplDl" hidden>빈 템플릿 받기</button>
+    <button type="button" class="gb" id="exDl" hidden>예시 받기 (햄스터)</button>
+    <a class="gb main" id="mailGo" href="#" target="_blank" rel="noopener">메일로 보내기</a>
+  </div>
+  <p class="small" id="dlMsg" role="status"></p>
+  <p class="small">메일 앱이 열리면 PNG 파일을 첨부해서 보내 주세요. 메일 앱이 안 열리면 이 주소로 보내 주세요: <span class="addr">schoolmin04@gmail.com</span></p>
+  <p class="small">템플릿의 회색 칸은 구분용이에요. 그 위에 그리고, 저장할 때 배경을 지워 투명하게 해 주세요.</p>
+</div>
+
+<div class="note" id="note">
+  <button aria-label="안내 닫기" id="noteX">×</button>
+  <b>블록 펫 앱 시안</b>
+  <ul>
+    <li>오른쪽 위 메뉴에서 햄스터·고양이·오리·개구리를 하나씩 꺼내거나 <b>모두 꺼내기</b>로 4마리를 한 번에 꺼내요</li>
+    <li>펫들은 바닥, Dock, 앱 창 윗변을 걷고 앉고 뛰어올라요. 클릭하면 점프 + 하트, 끌면 머리를 잡고 들어 올려요. 들고 좌우로 마구 흔들면 "어지러워!" 하고, 내려놓으면 머리 위로 별이 돌며 비틀거려요</li>
+    <li>같이 있으면 서로 인사하고, 술래잡기를 하고(고양이는 햄스터·오리를 잘 쫓아요), 개구리는 친구를 폴짝 뛰어넘고, 오리와 개구리는 같이 노래해요. 친구가 자면 옆에서 같이 자요</li>
+    <li>간식은 동물마다 달라요: 햄스터는 해바라기씨, 고양이는 생선 과자, 오리는 식빵, 개구리는 딸기. 다른 친구 간식은 안 먹어요</li>
+    <li>간식을 입가에 대면 "아~" 하고 기다려요. 클릭해야 먹어요. 아무 데나 놓으면 주인이 찾아가서 먹어요</li>
+    <li>모두 넣어 둘 수도 있어요. 넣어 둔 동안에도 배부름은 줄어요. 배가 0%가 되면 메뉴 막대에서 스스로 튀어나와 커서를 물어요</li>
+    <li>배부름은 동물마다 따로예요. 간식 하나에 20%, 100%에서 0%까지 2시간. 가득 차면 80% 아래로 꺼질 때까지 안 먹어요</li>
+    <li>15% 아래로 배고프면 커서를 물고 달아나요(한 번에 한 마리). 마우스를 마구 흔들면 놓치고, 간식을 꺼내면 바로 놓아요. 한 마리가 놓으면 모두 같이 1분 쉬고 나서 다시 방해해요</li>
+    <li><b>호감도</b>(♥)는 동물마다 따로이고 올리기가 아주 어려워요. 펫을 빠르게 3번 톡톡 누르면 쓰다듬기(+1, 1분 30초에 한 번), 배고플 때 간식을 주면 +1~2. 하루에 오를 수 있는 건 25까지예요. 가만두면 일주일에 걸쳐 100에서 0까지 내려가고, 잡고 흔들거나 배부른데 간식을 억지로 주면 떨어져요</li>
+    <li>메뉴 막대에는 호감도가 가장 높은 동물의 아이콘과 배부름이 보여요. 펫을 한 번 누르면 그 옆에 친구·간식·이름·색·크기를 한곳에서 고치는 메뉴가 열려요</li>
+    <li>창이 많아져도 펫은 항상 창보다 앞에 보여요. 웬만하면 맨 위 창에 올라가 있고, 다른 창에 가려지면 맨 위 창으로 옮겨 가요</li>
+    <li>키는 화면 짧은 변의 5%라서 창 크기를 바꿔도 비율이 같아요</li>
+  </ul>
+</div>
+
+<div id="windows"></div>
+<div class="dock" id="dock" aria-label="Dock"></div>
+<svg id="fakeCur" viewBox="0 0 12 19" aria-hidden="true"><path d="M.5.5v15l3.6-3.4 3 6 2.3-1.1-2.9-5.8h5z" fill="#111" stroke="#fff" stroke-width="1"/></svg>
+
+<script>
+{
+/* 맥 앱(WKWebView) 안에서 열리면 MAC = true: 가짜 화면 대신 진짜 창·메뉴 막대와 연결 */
+const MAC = !!(window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pet);
+const macPost = m => { try { window.webkit.messageHandlers.pet.postMessage(m); } catch(e){} };
+if (MAC) document.documentElement.classList.add('mac');
+const TOPY = MAC ? -1 : 30;   // 가짜 메뉴 막대 높이 (맥 앱에서는 메뉴 막대가 화면 밖)
+let macWins = [], macDrag = false, macBarX = innerWidth - 80, macBarKey = '', macIconKey = '';
+/* ---------- 픽셀 캐릭터 (24x20 격자, 오른쪽을 봄) ---------- */
+const GW = 24, GH = 20;
+const SPECIES = {
+  hamster: {name:'보리', kind:'햄스터', c:{b:'#f2b46d', d:'#d08a45', l:'#ffd6a0', belly:'#fff3dc', ear:'#ffb3a7', paw:'#ffc8bd', e:'#2b1a10', p:'#ff9db0'}},
+  cat:     {name:'라떼', kind:'고양이', c:{b:'#f0dcc0', d:'#cfb08a', l:'#fffaf0', s:'#c7955f', ear:'#ffb3c1', paw:'#fff4e6', e:'#2b2030', p:'#ff9db0'}},
+  duck:    {name:'퐁당', kind:'오리', c:{b:'#fffdf4', d:'#ddd5c2', l:'#f1ead8', bk:'#ffa24c', bd:'#e07a22', e:'#26221c', p:'#ffb3c1'}},
+  frog:    {name:'개굴', kind:'개구리', c:{b:'#8ad36b', d:'#5aa548', l:'#d9f5b0', hl:'#bff09e', w:'#ffffff', e:'#1e2a18', m:'#3b2230', t:'#ff8fa3', drool:'#bfe8ff', p:'#ff9db0'}},
+  custom: {name:'내 그림', kind:'내 그림', img:null, fw:0, fh:0}
+};
+/* 주인이 정한 이름·색·호감도: 이 브라우저에만 저장 (맥 앱에서는 UserDefaults) */
+const esc = t => String(t).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+for (const k in SPECIES){ SPECIES[k].name0 = SPECIES[k].name; if (SPECIES[k].c) SPECIES[k].c0 = {...SPECIES[k].c}; }
+let saved = {names:{}, colors:{}, love:{}};
+try { saved = Object.assign(saved, MAC ? (window.__macSaved || {}) : JSON.parse(localStorage.getItem('blockpet') || '{}')); } catch(e){}
+const store = () => { if (MAC){ macPost({type:'save', data: JSON.stringify(saved)}); return; } try { localStorage.setItem('blockpet', JSON.stringify(saved)); } catch(e){} };
+const hex2rgb = h => [1,3,5].map(i => parseInt(h.slice(i, i+2), 16));
+const rgb2hex = a => '#' + a.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+const mixHex = (h, t, k) => { const a = hex2rgb(h), b = hex2rgb(t); return rgb2hex(a.map((v, i) => v + (b[i] - v)*k)); };
+const lum = h => { const [r, g, b] = hex2rgb(h); return r*0.3 + g*0.59 + b*0.11; };
+// 몸 색(b)을 바꾸고, 원래 색과의 밝기 차이를 유지해서 그림자(d)·밝은 면(l)·무늬(s, hl)도 같이 바꿈
+function paint(sp, col){
+  const S = SPECIES[sp]; if (!S.c0) return;
+  if (!col){ S.c = {...S.c0}; return; }
+  S.c = {...S.c0, b: col};
+  for (const k of ['d', 'l', 'hl', 's']){
+    if (!(k in S.c0)) continue;
+    const diff = lum(S.c0[k]) - lum(S.c0.b);
+    S.c[k] = mixHex(col, diff > 0 ? '#ffffff' : '#000000', Math.min(0.6, Math.abs(diff)/255*1.6 + 0.08));
+  }
+}
+for (const k in saved.names) if (SPECIES[k] && saved.names[k]) SPECIES[k].name = saved.names[k];
+for (const k in saved.colors) if (SPECIES[k]) paint(k, saved.colors[k]);
+// 직접 그린 스프라이트: 가로 8칸, 칸 순서
+const FRAMES = {idle:0, walk1:1, walk2:2, sit:3, sleep:4, jump:5, held:6, happy:7};
+const dims = sp => sp === 'custom' && SPECIES.custom.img ? {gw: SPECIES.custom.fw, gh: SPECIES.custom.fh} : {gw: GW, gh: GH};
+const px = (g, x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
+function eyes(g, c, xs, y, mode){
+  for (const x of xs){
+    if (mode === 'closed') px(g, x, y+1, 2, 1, c.e);
+    else if (mode === 'happy'){ px(g, x-1, y+1, 1, 1, c.e); px(g, x, y, 1, 1, c.e); px(g, x+1, y+1, 1, 1, c.e); }
+    else if (mode === 'wide'){ px(g, x, y, 2, 2, c.e); px(g, x, y, 1, 1, '#fff'); }
+    else px(g, x, y, 1, 2, c.e);
+  }
+}
+function legs(g, c, o, paw){
+  if (!o.legs) return;
+  o.legs.forEach((L, i) => {
+    const lx = [7, 10, 13, 16][i];
+    if (L > 0){ px(g, lx, 16+o.by, 2, L, c.b); px(g, lx, 16+o.by+L-1, 2, 1, paw); }
+  });
+}
+function body(g, c, o){
+  px(g, 6, 10+o.by, 12, 6, c.b); px(g, 6, 10+o.by, 12, 1, c.l); px(g, 6, 15+o.by, 12, 1, c.d);
+  if (o.haunch) px(g, 6, 16+o.by, 5, 4-o.by+2, c.b);
+}
+const blob = (g, x, y, w, h, col) => { px(g, x+1, y, w-2, h, col); px(g, x, y+1, w, h-2, col); };
+function drawHamster(g, c, o){
+  // 동글동글 햄스터: 몸이 곧 얼굴, 오른쪽을 봄
+  let w = 15, h = 11, lift = 0, feet = true, fy = 19;
+  if (o.pose === 'walk' && o.step){ h = 10; }
+  if (o.pose === 'sit'){ w = 14; h = 13; feet = false; }
+  if (o.pose === 'sleep'){ w = 17; h = 9; feet = false; }
+  if (o.pose === 'jump'){ lift = 2; }
+  if (o.pose === 'held'){ w = 13; h = 13; lift = 2; }
+  if (o.pose === 'happy'){ lift = 1; }
+  const x0 = Math.round(12 - w/2), y0 = (feet ? 19 : 20) - lift - h;
+  // 귀
+  if (o.pose !== 'sleep'){
+    px(g, x0+w-9, y0-1, 2, 2, c.b); px(g, x0+w-8, y0, 1, 1, c.ear);
+    px(g, x0+w-4, y0-1, 2, 2, c.b); px(g, x0+w-4, y0, 1, 1, c.ear);
+  }
+  blob(g, x0, y0, w, h, c.b);
+  px(g, x0+2, y0+1, 4, 1, c.l); px(g, x0+1, y0+2, 1, 2, c.l);
+  px(g, x0+1, y0+h-1, w-2, 1, c.d);
+  blob(g, x0+w-9, y0+4, 9, h-4, c.belly);
+  px(g, x0-1, y0+h-4, 1, 1, c.b); // 꼬리
+  // 발
+  if (feet){
+    const fl = o.pose === 'walk' ? (o.step ? [x0+2, x0+w-5] : [x0+4, x0+w-7]) : [x0+3, x0+w-6];
+    const fyy = fy - lift + (o.pose === 'jump' || o.pose === 'held' ? 0 : 0);
+    fl.forEach(fx => px(g, fx, fyy, 2, 1, c.paw));
+  }
+  if (o.pose === 'sit' || o.pose === 'held' || o.pose === 'happy'){ px(g, x0+w-6, y0+h-4, 2, 1, c.paw); px(g, x0+w-3, y0+h-4, 1, 1, c.paw); }
+  const ey = y0 + (o.pose === 'sleep' ? 3 : 3);
+  eyes(g, c, [x0+w-7, x0+w-3], ey, o.eyes);
+  px(g, x0+w-1, ey+2, 1, 1, c.p);
+  px(g, x0+w-8, ey+3, 2, 1, c.p); px(g, x0+w-2, ey+3, 1, 1, c.p);
+  if (o.eyes === 'happy') px(g, x0+w-4, ey+3, 1, 1, c.e);
+}
+function drawCat(g, c, o){
+  // 머리가 큰 아기 고양이
+  let by = 0, hy = 0, bw = 12, bh = 6, legs = o.legs || [0,0,0,0];
+  if (o.pose === 'sit'){ by = 2; hy = 2; bh = 7; legs = [0,0,1,1]; }
+  if (o.pose === 'sleep'){ by = 4; hy = 6; bw = 14; bh = 5; legs = [0,0,0,0]; }
+  if (o.pose === 'jump' || o.pose === 'happy') legs = [2,2,2,2];
+  if (o.pose === 'held') legs = [3,3,3,3];
+  // 꼬리
+  if (o.pose === 'sleep'){ px(g, 2, 18, 4, 1, c.b); px(g, 2, 17, 1, 1, c.b); }
+  else { const t = o.tail ? 1 : 0; px(g, 3, 9+by, 1, 4, c.b); px(g, 2+t, 7+by, 1, 2, c.b); px(g, 2+t, 7+by, 1, 1, c.s); }
+  // 다리
+  [5, 8, 12, 15].forEach((lx, i) => {
+    const L = Math.min(legs[i], 20 - (17+by)); if (L > 0){ px(g, lx, 17+by, 2, L, c.b); px(g, lx, 17+by+L-1, 2, 1, c.paw); }
+  });
+  // 몸
+  blob(g, 4, 11+by, bw, bh, c.b); px(g, 5, 11+by+bh-1, bw-2, 1, c.d);
+  px(g, 7, 11+by, 1, 2, c.s); px(g, 10, 11+by, 1, 2, c.s);
+  // 머리
+  const hx = 11, hyy = 5 + hy;
+  px(g, hx+1, hyy-2, 2, 2, c.b); px(g, hx+1, hyy-3, 1, 1, c.b); px(g, hx+2, hyy-1, 1, 1, c.ear);
+  px(g, hx+7, hyy-2, 2, 2, c.b); px(g, hx+8, hyy-3, 1, 1, c.b); px(g, hx+7, hyy-1, 1, 1, c.ear);
+  blob(g, hx, hyy, 11, 8, c.b);
+  px(g, hx+1, hyy+7, 9, 1, c.d);
+  px(g, hx+4, hyy, 1, 2, c.s); px(g, hx+6, hyy, 1, 2, c.s);
+  blob(g, hx+5, hyy+4, 6, 4, c.l);
+  eyes(g, c, [hx+5, hx+8], hyy+3, o.eyes);
+  px(g, hx+10, hyy+5, 1, 1, c.p);
+  if (o.eyes === 'happy') px(g, hx+7, hyy+6, 2, 1, c.e); else px(g, hx+8, hyy+6, 1, 1, c.e);
+  px(g, hx+4, hyy+5, 1, 1, c.p);
+}
+function drawDuck(g, c, o){
+  // 통통한 아기 오리
+  let by = 0, hy = 0, legL = [2, 2], wingUp = false;
+  if (o.pose === 'walk') legL = o.step ? [2, 1] : [1, 2];
+  if (o.pose === 'sit'){ by = 2; hy = 2; legL = [0, 0]; }
+  if (o.pose === 'sleep'){ by = 2; hy = 6; legL = [0, 0]; }
+  if (o.pose === 'jump'){ legL = [1, 1]; wingUp = true; }
+  if (o.pose === 'held'){ wingUp = o.step; }
+  if (o.pose === 'happy'){ legL = [1, 1]; wingUp = true; }
+  [8, 13].forEach((lx, i) => { if (legL[i] > 0){ px(g, lx, 18, 1, legL[i], c.bk); px(g, lx, 17+legL[i], 3, 1, c.bk); } });
+  const bodyY = 10 + by, bodyH = 8;
+  blob(g, 3, bodyY, 15, bodyH, c.b);
+  px(g, 1, bodyY+1, 3, 2, c.b); px(g, 1, bodyY+1, 1, 1, c.d);
+  px(g, 4, bodyY+bodyH-1, 13, 1, c.d);
+  if (wingUp){ px(g, 5, bodyY-3, 2, 1, c.b); px(g, 4, bodyY-2, 5, 3, c.b); px(g, 4, bodyY, 5, 1, c.d); px(g, 6, bodyY+2, 6, 1, c.d); }
+  else { px(g, 6, bodyY+2, 6, 3, c.l); px(g, 6, bodyY+5, 6, 1, c.d); }
+  if (o.pose === 'sleep'){
+    // 머리를 몸에 파묻음
+    blob(g, 11, 8+hy-2, 8, 6, c.b);
+    eyes(g, c, [15], 9+hy-1, 'closed');
+    px(g, 19, 10+hy-1, 2, 2, c.bk);
+    return;
+  }
+  const hx = 11, hyy = 3 + hy;
+  blob(g, hx, hyy, 9, 8, c.b);
+  px(g, hx+2, hyy-1, 2, 1, c.b); px(g, hx+3, hyy-2, 1, 1, c.b);
+  px(g, hx+1, hyy+1, 2, 1, '#ffffff');
+  eyes(g, c, [hx+5], hyy+3, o.eyes);
+  px(g, hx+9, hyy+4, 3, 2, c.bk); px(g, hx+9, hyy+5, 3, 1, c.bd);
+  px(g, hx+4, hyy+5, 2, 1, c.p);
+}
+function drawFrog(g, c, o){
+  // 엉뚱한 개구리: 짝짝이 눈, 큰 입, 늘어나는 다리
+  let by = 0, legs = [3,3,3,3], bx = 4, bw = 16, bh = 8, mood = o.eyes === 'closed' ? 'closed' : 'derp', mouth = 'smirk';
+  if (o.pose === 'walk') legs = o.step ? [3,2,3,2] : [2,3,2,3];
+  if (o.pose === 'sit'){ by = 3; legs = [0,0,0,0]; mouth = 'grin'; }
+  if (o.pose === 'sleep'){ by = 4; bx = 3; bw = 18; bh = 7; legs = [0,0,0,0]; mood = 'closed'; mouth = 'drool'; }
+  if (o.pose === 'jump'){ by = -2; legs = [5,5,5,5]; mood = 'shock'; mouth = 'o'; }
+  if (o.pose === 'held'){ by = -5; legs = o.step ? [8,7,8,7] : [7,8,7,8]; mood = 'shock'; mouth = 'scream'; }
+  if (o.pose === 'happy'){ legs = [2,2,2,2]; by = 1; mood = 'happy'; mouth = 'laugh'; }
+  const top = 9 + by;
+  // 다리
+  [6, 9, 14, 17].forEach((lx, i) => {
+    const L = legs[i]; if (L <= 0) return;
+    px(g, lx, 17+by, 2, L, c.d); px(g, lx, 17+by+L-1, 3, 1, c.b);
+  });
+  if (o.pose === 'sit'){ px(g, 2, 15, 4, 5, c.d); px(g, 2, 19, 5, 1, c.b); px(g, 15, 19, 3, 1, c.b); }
+  // 몸
+  blob(g, bx, top, bw, bh, c.b);
+  px(g, bx+1, top+bh-1, bw-2, 1, c.d);
+  px(g, bx+2, top+bh-3, bw-6, 2, c.l);
+  px(g, bx+1, top+1, 2, 1, c.hl);
+  // 눈 (튀어나온 두 개)
+  const eh = o.pose === 'sleep' ? 3 : 5;
+  [[10, 'L'], [15, 'R']].forEach(([ex, side]) => {
+    const ey = top - eh + 1;
+    blob(g, ex, ey, 5, eh, c.b);
+    if (mood === 'closed'){ px(g, ex+1, ey+1, 3, 1, c.e); return; }
+    if (mood === 'happy'){ px(g, ex+1, ey+2, 1, 1, c.e); px(g, ex+2, ey+1, 1, 1, c.e); px(g, ex+3, ey+2, 1, 1, c.e); return; }
+    px(g, ex+1, ey+1, 3, 3, c.w);
+    if (mood === 'shock') px(g, ex+2, ey+2, 1, 1, c.e);
+    else if (side === 'L') px(g, ex+1, ey+2, 2, 2, c.e);
+    else px(g, ex+2, ey+1, 2, 2, c.e);
+  });
+  // 입
+  const my = top + 4;
+  if (mouth === 'smirk'){ px(g, 12, my, 7, 1, c.m); px(g, 19, my-1, 1, 1, c.m); }
+  if (mouth === 'grin'){ px(g, 11, my, 9, 1, c.m); px(g, 10, my-1, 1, 1, c.m); px(g, 19, my-1, 1, 1, c.m); }
+  if (mouth === 'drool'){ px(g, 12, my, 8, 1, c.m); px(g, 18, my+1, 1, 2, c.drool); }
+  if (mouth === 'o'){ px(g, 15, my-1, 3, 3, c.m); px(g, 16, my, 1, 1, c.t); }
+  if (mouth === 'scream'){ px(g, 12, my-1, 8, 3, c.m); px(g, 13, my+1, 5, 1, c.t); }
+  if (mouth === 'laugh'){ px(g, 11, my-1, 9, 1, c.m); px(g, 12, my, 7, 2, c.m); px(g, 14, my+1, 3, 1, c.t); }
+  if (mouth !== 'scream') px(g, 10, my-2, 1, 1, c.p);
+}
+const DRAW = {hamster: drawHamster, cat: drawCat, duck: drawDuck, frog: drawFrog};
+/* ---------- 간식 (8x8 픽셀) ---------- */
+const SNACKS = {
+  seed:  {name:'해바라기씨', fill:20, crumb:'#3a3330', draw: g => { px(g,3,0,2,1,'#3a3330'); px(g,2,1,4,5,'#3a3330'); px(g,3,6,2,1,'#3a3330'); px(g,3,1,1,5,'#f4f1e8'); px(g,5,2,1,3,'#f4f1e8'); }},
+  fish:  {name:'생선 과자', fill:20, crumb:'#f2a65a', draw: g => { px(g,1,2,5,4,'#f2a65a'); px(g,0,3,1,2,'#f2a65a'); px(g,6,1,2,2,'#e07a3a'); px(g,6,5,2,2,'#e07a3a'); px(g,6,3,1,2,'#e07a3a'); px(g,2,3,1,1,'#2b2030'); px(g,3,5,3,1,'#d98a42'); }},
+  bread: {name:'식빵 조각', fill:20, crumb:'#e3b679', draw: g => { px(g,1,1,6,6,'#c9894a'); px(g,0,2,8,2,'#c9894a'); px(g,1,3,6,3,'#fff1d2'); px(g,2,2,4,1,'#fff1d2'); }},
+  berry: {name:'딸기', fill:20, crumb:'#e8455f', draw: g => { px(g,1,2,6,3,'#e8455f'); px(g,2,5,4,1,'#e8455f'); px(g,3,6,2,1,'#e8455f'); px(g,2,1,4,1,'#4caf50'); px(g,3,0,2,1,'#4caf50'); px(g,2,3,1,1,'#ffe08a'); px(g,5,3,1,1,'#ffe08a'); px(g,4,5,1,1,'#ffe08a'); }},
+};
+const FAV = {hamster:'seed', cat:'fish', duck:'bread', frog:'berry'};
+function drawSnack(canvas, key){ const g = canvas.getContext('2d'); g.clearRect(0,0,8,8); SNACKS[key].draw(g); }
+function poseParams(pose, step, tail, blink){
+  const o = {pose, step, by:0, hy:0, legs:[4,4,4,4], eyes: blink ? 'closed' : 'open', tail, chBy:0, chLegs:[2,2], flap:false, haunch:false};
+  if (pose === 'walk'){ o.legs = step ? [4,3,4,3] : [3,4,3,4]; o.chLegs = step ? [2,1] : [1,2]; o.flap = step; }
+  if (pose === 'sit'){ o.by = 2; o.hy = 1; o.legs = [0,0,2,2]; o.haunch = true; o.chBy = 1; o.chLegs = [1,1]; }
+  if (pose === 'sleep'){ o.by = 4; o.hy = 7; o.legs = null; o.eyes = 'closed'; o.chBy = 2; o.chLegs = [0,0]; }
+  if (pose === 'jump'){ o.legs = [2,2,2,2]; o.chLegs = [1,1]; o.flap = step; }
+  if (pose === 'held'){ o.eyes = 'wide'; o.flap = step; }
+  if (pose === 'happy'){ o.eyes = 'happy'; o.legs = [2,2,2,2]; o.chLegs = [1,1]; o.flap = true; }
+  return o;
+}
+function render(canvas, sp, pose, step=false, tail=false, blink=false){
+  const {gw, gh} = dims(sp);
+  if (canvas.width !== gw || canvas.height !== gh){ canvas.width = gw; canvas.height = gh; }
+  const g = canvas.getContext('2d');
+  g.clearRect(0, 0, gw, gh);
+  if (sp === 'custom'){
+    const c = SPECIES.custom; if (!c.img) return;
+    const i = pose === 'walk' ? (step ? FRAMES.walk2 : FRAMES.walk1) : (FRAMES[pose] ?? 0);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(c.img, i*c.fw, 0, c.fw, c.fh, 0, 0, c.fw, c.fh);
+    return;
+  }
+  DRAW[sp](g, SPECIES[sp].c, poseParams(pose, step, tail, blink));
+}
+
+/* ---------- 가짜 맥 화면: 창과 Dock ---------- */
+const winLayer = document.getElementById('windows');
+let zTop = 10, winId = 0;
+// 창 순서는 11~35 안에서만 씀: 창이 아무리 많아도 펫(40)이 창 뒤로 숨지 않음
+function bringFront(el){
+  el.style.zIndex = ++zTop;
+  if (zTop < 35) return;
+  [...winLayer.children].sort((a, b) => (+a.style.zIndex) - (+b.style.zIndex)).forEach((w, i) => { w.style.zIndex = 11 + i; });
+  zTop = 10 + winLayer.children.length;
+}
+const APPS = [
+  {name:'메모', color:'#f7c948'}, {name:'사진', color:'#ff7a59'}, {name:'음악', color:'#fa4d6d'},
+  {name:'지도', color:'#34c38f'}, {name:'터미널', color:'#3a3f4b'}
+];
+function makeWindow(app, x, y, w, h, animate){
+  const el = document.createElement('div');
+  el.className = 'win' + (animate ? ' new' : '');
+  el.dataset.id = 'w' + (++winId);
+  el.style.cssText = `left:${x}px;top:${y}px;width:${w}px;height:${h}px`;
+  const lines = Array.from({length: 4}, (_, i) => `<div class="line" style="width:${[92,70,84,55][i]}%"></div>`).join('');
+  el.innerHTML = `<div class="bar"><span class="dots"><i class="x" title="닫기"></i><i class="m"></i><i class="f"></i></span>${app.name}</div>
+    <div class="content"><div class="tile" style="height:${Math.max(40, h*0.32)}px;background:${app.color}22;border:2px solid ${app.color}55"></div>${lines}</div>`;
+  winLayer.appendChild(el);
+  if (animate) requestAnimationFrame(() => requestAnimationFrame(() => el.classList.remove('new')));
+  bringFront(el);
+  el.addEventListener('pointerdown', () => bringFront(el));
+  el.querySelector('.x').addEventListener('click', e => { e.stopPropagation(); el.remove(); });
+  const bar = el.querySelector('.bar');
+  bar.addEventListener('pointerdown', e => {
+    if (e.target.closest('.dots')) return;
+    bar.setPointerCapture(e.pointerId);
+    const ox = e.clientX - el.offsetLeft, oy = e.clientY - el.offsetTop;
+    const move = ev => { el.style.left = (ev.clientX - ox) + 'px'; el.style.top = Math.max(30, ev.clientY - oy) + 'px'; };
+    const up = () => { bar.removeEventListener('pointermove', move); bar.removeEventListener('pointerup', up); };
+    bar.addEventListener('pointermove', move); bar.addEventListener('pointerup', up);
+  });
+  return el;
+}
+const W0 = innerWidth, H0 = innerHeight;
+const dock = document.getElementById('dock');
+if (!MAC){
+  makeWindow(APPS[0], Math.round(W0*0.10), Math.round(H0*0.30), Math.min(360, W0*0.4), Math.min(230, H0*0.3));
+  makeWindow(APPS[2], Math.round(W0*0.55), Math.round(H0*0.42), Math.min(320, W0*0.38), Math.min(210, H0*0.28));
+  for (const app of APPS){
+    const b = document.createElement('button');
+    b.textContent = app.name; b.style.background = app.color; b.title = app.name + ' 열기';
+    b.addEventListener('click', () => launch(app));
+    dock.appendChild(b);
+  }
+}
+
+/* ---------- 발판: 화면 바닥, Dock 윗변, 창 윗변 ---------- */
+function platforms(){
+  // 맥 앱: 화면 바닥(Dock 윗변) + 앱이 알려 준 진짜 창 윗변
+  if (MAC) return [{id:'floor', x1:0, x2:innerWidth, y:innerHeight, z:0}, ...macWins];
+  const list = [{id:'floor', x1:0, x2:innerWidth, y:innerHeight, z:0}];
+  const d = dock.getBoundingClientRect();
+  list.push({id:'dock', x1:d.left+10, x2:d.right-10, y:d.top, z:20});
+  for (const w of winLayer.children){
+    if (w.classList.contains('new')) continue;
+    const r = w.getBoundingClientRect();
+    if (r.top >= 29) list.push({id:w.dataset.id, x1:r.left+8, x2:r.right-8, y:r.top, z:+w.style.zIndex || 0, win:true});
+  }
+  return list;
+}
+// 그 자리가 더 위에 있는 창에 가려졌는지 (창 윗변 발판만 따짐)
+function coveredAt(q, x, list = platforms()){
+  if (!q || !q.win) return false;
+  return list.some(o => o.win && o.z > q.z && x >= o.x1 - 8 && x <= o.x2 + 8 && q.y > o.y && q.y < o.y + (o.h ?? winHeight(o.id)));
+}
+const winHeight = id => { const w = winLayer.querySelector(`[data-id="${id}"]`); return w ? w.getBoundingClientRect().height : 0; };
+// 맨 위 창 (펫이 서 있을 만큼 넓은 것)
+const topWin = (list = platforms()) => list.filter(q => q.win && q.x2 - q.x1 > 60).sort((a, b) => b.z - a.z)[0] || null;
+
+/* ---------- 펫 여러 마리 ---------- */
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const G = 2000;
+const VOICE = {hamster:'찍!', cat:'냥~', duck:'꽥!', frog:'개굴!', custom:'안녕!'};
+const OWNER = {}; for (const sp in FAV) OWNER[FAV[sp]] = sp;   // 간식 → 그 간식을 먹는 동물
+const FULL_DECAY = 100/7200, FULL_OK = 80;   // 가득→0까지 2시간 (간식 1개 = 20% = 24분). 가득 차면 80% 아래로 내려올 때까지 안 먹음
+const DIZZY_AT = 7;   // 들고 좌우로 이만큼 흔들면 어지러워함 (방향 바꾼 횟수)
+const HUNGRY = 15;   // 이 아래로 배고프면 커서를 물러 옴
+const LEVELS = [[0, '서먹해'], [20, '친해지는 중'], [50, '친한 친구'], [80, '단짝']];
+const levelOf = v => { let i = 0; LEVELS.forEach(([min], j) => { if (v >= min) i = j; }); return i; };
+saved.out = Array.isArray(saved.out) ? saved.out.filter(sp => SPECIES[sp] && sp !== 'custom') : ['hamster'];   // 비어 있으면 모두 넣어 둔 상태
+saved.full = saved.full || {};
+saved.loveT = saved.loveT || {};   // 호감도를 마지막으로 깎은 시각 (꺼내 둔 친구도, 넣어 둔 친구도, 앱이 꺼져 있던 시간도)
+const LOVE_DECAY = 100 / (7*24*3600*1000);   // 가만두면 일주일에 걸쳐 100 → 0
+const STROKE_TAPS = 3, STROKE_GAP = 700;     // 0.7초 안에 이어서 3번 톡톡 = 쓰다듬기
+const STROKE_COOL = 90000;                   // 쓰다듬기로 호감도가 오르는 건 1분 30초에 한 번
+const LOVE_GAIN_DAY = 25;                    // 하루에 오를 수 있는 호감도 (동물마다)
+saved.gain = saved.gain || {};
+const START_FULL = 60;
+for (const sp of ['hamster', 'cat', 'duck', 'frog']){
+  if (!saved.full[sp]) saved.full[sp] = {v: START_FULL, t: Date.now()};
+  if (!saved.loveT[sp]) saved.loveT[sp] = Date.now();
+}
+// 넣어 둔 동물의 지금 배부름: 넣을 때 값에서 지난 시간만큼 줄어듦 (맥 앱에서는 꺼져 있던 시간도 같은 계산)
+const awayFull = sp => { const f = saved.full[sp]; return f ? Math.max(0, Math.min(100, f.v - (Date.now() - f.t)/1000*FULL_DECAY)) : START_FULL; };
+const popBlock = {};   // 배고파서 뛰쳐나온 펫을 다시 넣으면 잠깐은 안 나옴
+let K = [0.035, 0.05, 0.065].includes(saved.k) ? saved.k : 0.05;   // 펫 키 = 화면 짧은 변 × K. 맥 앱에서는 NSScreen 크기로 같은 계산
+const pets = [];
+let pointer = {x:-999, y:-999};
+let focus = null;      // 메뉴 막대에 보이는 펫 (마지막으로 만진 펫)
+let biter = null;      // 지금 커서를 물고 있는 펫 (커서는 하나라 한 마리만)
+const BITE_COOL = 60000;   // 방해 쿨타임 1분: 한 마리가 물었다 놓으면 모두 같이 1분 쉼
+let biteCool = 0;          // 모두가 같이 쓰는 쿨타임이 끝나는 시각
+const now = () => performance.now();
+const rnd = (a, b) => a + Math.random()*(b - a);
+const pick = a => a[Math.floor(Math.random()*a.length)];
+const scaleOf = p => Math.min(innerWidth, innerHeight) * K / dims(p.sp).gh;
+const size = p => { const d = dims(p.sp); return {w: d.gw*p.S, h: d.gh*p.S}; };
+const getLove = sp => saved.love[sp] ?? 30;
+const isGrumpy = p => now() < p.grumpyUntil;
+const eatsSnack = (p, key) => p.sp === 'custom' || FAV[p.sp] === key;
+const anger0 = document.getElementById('anger');
+
+function makePet(sp, x){
+  const el = document.createElement('div'); el.className = 'pet'; el.tabIndex = 0; el.setAttribute('role', 'button');
+  el.innerHTML = '<canvas width="24" height="20"></canvas>';
+  const shadow = document.createElement('div'); shadow.className = 'shadow';
+  const stars = document.createElement('div'); stars.className = 'dizzy'; stars.innerHTML = '<i></i><i></i><i></i>';
+  const bubble = document.createElement('div'); bubble.className = 'bubble';
+  const anger = anger0.cloneNode(true); anger.removeAttribute('id'); anger.classList.add('anger');
+  document.body.append(shadow, el, bubble, anger, stars);
+  const f = saved.full[sp];
+  const full = f && typeof f.v === 'number' ? awayFull(sp) : START_FULL;
+  const p = {sp, el, canvas: el.firstElementChild, shadow, bubble, anger, stars, S:2, shake:0, dizzyPending:false,
+    x: x ?? rnd(innerWidth*0.15, innerWidth*0.85), y: innerHeight, vx:0, vy:0, dir: Math.random() < 0.5 ? -1 : 1, plat:'floor', relX:null,
+    state:'idle', timer: rnd(0.5, 2), jump:null, lastPoke: now(), blinkT: rnd(1, 4), step:false, stepT: Math.random()*0.16, tail:false, tailT:0,
+    full, stuffed: full >= 100, grumpyUntil:0, nextHop:0, nextBite: now() + rnd(2000, 6000), starveT:0, nextSocial: now() + rnd(4000, 9000)};
+  p.S = scaleOf(p); p.relX = p.x;
+  el.setAttribute('aria-label', `${SPECIES[sp].name}. 누르면 메뉴, 빠르게 3번 누르면 쓰다듬어요`);
+  bindPet(p);
+  pets.push(p);
+  return p;
+}
+function removePet(p){
+  if (biter === p) releaseBite(p);
+  saved.full[p.sp] = {v: p.full, t: Date.now()};
+  if (p.full <= 0) popBlock[p.sp] = now() + 30000;
+  for (const k of ['el', 'shadow', 'bubble', 'anger', 'stars']) p[k].remove();
+  pets.splice(pets.indexOf(p), 1);
+  for (const q of pets){ if (q.chase === p) q.chase = null; if (q.flee === p) q.flee = null; }
+  if (focus === p) focus = pets[0] || null;
+}
+function syncOut(){
+  // saved.out 목록대로 꺼내고 넣음
+  for (const p of [...pets]) if (!saved.out.includes(p.sp)) removePet(p);
+  saved.out.forEach((sp, i) => { if (!pets.some(p => p.sp === sp)) makePet(sp, innerWidth*(0.2 + 0.6*((i*0.37 + Math.random()*0.2) % 1))); });
+  if (!focus || !pets.includes(focus)) focus = pets[0] || null;
+  store(); refreshMenu();
+}
+
+/* ---------- 넣어 둔 친구들: 배부름·호감도가 줄고, 배가 다 비면 스스로 나옴 ---------- */
+let loveInit = false;
+function awayTick(){
+  const t = Date.now();
+  let changed = false;
+  for (const sp of Object.keys(SPECIES)){
+    if (!saved.loveT[sp]) saved.loveT[sp] = t;
+    const el = t - saved.loveT[sp];
+    if (el < 60000 && loveInit) continue;   // 1분에 한 번만 깎음 (켤 때는 꺼져 있던 시간만큼 바로)
+    saved.love[sp] = Math.max(0, getLove(sp) - Math.max(0, el)*LOVE_DECAY);
+    saved.loveT[sp] = t; changed = true;
+  }
+  loveInit = true;
+  if (changed){ store(); refreshTop(); refreshLove(); if (petMenu.classList.contains('show')) refreshRows(); }
+  // 배가 완전히 빈 친구는 한 번에 한 마리씩 메뉴 막대에서 튀어나옴
+  if (now() < (awayTick.next || 0)) return;
+  const sp = ['hamster', 'cat', 'duck', 'frog'].find(k => !saved.out.includes(k) && awayFull(k) <= 0 && now() >= (popBlock[k] || 0));
+  if (!sp) return;
+  awayTick.next = now() + 2500;
+  popOut(sp);
+}
+function popOut(sp){
+  saved.out.push(sp);
+  const r = petBtn.getBoundingClientRect(), bx = MAC ? macBarX : r.left + r.width/2;
+  const p = makePet(sp, Math.max(40, Math.min(innerWidth - 40, bx)));
+  p.plat = null; p.y = MAC ? 4 : 30; p.vy = -200*p.S/4; p.vx = -160*p.S/4; p.dir = -1; setState(p, 'fall', 99);
+  p.full = 0; p.nextBite = now() + 1800; p.lastPoke = now();
+  focus = p; store(); refreshMenu();
+  say(p, pick(['배고파!! 나 나왔어!', '밥 안 줘?!', '꼬르륵… 못 참아!']), 1800);
+}
+
+/* ---------- 말풍선·하트 ---------- */
+function say(p, text, ms=1400, zz=false){
+  p.bubble.textContent = text; p.bubble.classList.toggle('zz', zz); p.bubble.classList.add('show');
+  clearTimeout(p.sayT); if (ms) p.sayT = setTimeout(() => p.bubble.classList.remove('show'), ms);
+}
+function hearts(p, n=3){
+  for (let i = 0; i < n; i++){
+    const h = document.createElement('div'); h.className = 'fx';
+    h.innerHTML = '<svg viewBox="0 0 7 6" width="14" height="12" shape-rendering="crispEdges"><path fill="#ff5c8a" d="M1 0h2v1h1V0h2v1h1v2H6v1H5v1H4v1H3V5H2V4H1V3H0V1h1z"/></svg>';
+    document.body.appendChild(h);
+    const sx = p.x + (i - (n-1)/2)*12, sy = p.y - size(p).h*0.9; let t = 0;
+    const f = () => { t += 16; h.style.left = (sx + Math.sin(t/120+i)*6) + 'px'; h.style.top = (sy - t*0.06) + 'px'; h.style.opacity = 1 - t/900;
+      if (t < 900) requestAnimationFrame(f); else h.remove(); };
+    setTimeout(f, i*120);
+  }
+}
+function crumbs(p, color, n=6){
+  const sz = size(p);
+  for (let i = 0; i < n; i++){
+    const c = document.createElement('div'); c.className = 'fx';
+    const d = Math.max(3, Math.round(p.S*0.9));
+    c.style.width = c.style.height = d + 'px'; c.style.background = color;
+    document.body.appendChild(c);
+    let x = p.x + p.dir*sz.w*0.3, y = p.y - sz.h*0.45, vx = (Math.random()-0.5)*120, vy = -80 - Math.random()*80, t = 0;
+    const f = () => { t += 16; vy += 9; x += vx*0.016; y += vy*0.016; c.style.left = x + 'px'; c.style.top = y + 'px'; c.style.opacity = 1 - t/700;
+      if (t < 700) requestAnimationFrame(f); else c.remove(); };
+    setTimeout(f, i*60);
+  }
+}
+
+/* ---------- 움직임 ---------- */
+function setState(p, s, t){ p.state = s; p.timer = t; }
+function findPlat(id){ return platforms().find(q => q.id === id); }
+function jumpTo(p, plat, tx){
+  p.plat = null;
+  p.jump = {sx:p.x, sy:p.y, id:plat.id, relX: tx - plat.x1, t:0, T: Math.min(0.9, Math.max(0.5, 0.45 + Math.hypot(tx-p.x, plat.y-p.y)/1400))};
+  p.dir = tx >= p.x ? 1 : -1;
+  setState(p, 'jump', 99);
+}
+function freeSpot(q, want, list){
+  // 발판 위에서 가려지지 않은 자리 찾기 (원하는 x에서 가까운 순서)
+  const lo = q.x1 + 20, hi = q.x2 - 20, x0 = Math.min(hi, Math.max(lo, want));
+  for (let k = 0; k <= 12; k++) for (const sgn of [1, -1]){
+    const x = x0 + sgn*k*(hi - lo)/12;
+    if (x >= lo && x <= hi && !coveredAt(q, x, list)) return x;
+  }
+  return null;
+}
+function pickJump(p){
+  const list = platforms(), top = topWin(list);
+  // 맨 위 창에 아무도 없으면 절반 확률로 그리로 감
+  if (top && top.id !== p.plat && !pets.some(o => o !== p && o.plat === top.id) && Math.random() < 0.5){
+    const x = freeSpot(top, p.x, list); if (x != null){ jumpTo(p, top, x); return true; }
+  }
+  const opts = list.filter(q => q.id !== p.plat && q.x2 - q.x1 > 60 && Math.abs((q.x1+q.x2)/2 - p.x) < 520);
+  for (let tries = 0; tries < 4 && opts.length; tries++){
+    const q = pick(opts), x = freeSpot(q, p.x + (Math.random()-0.5)*200, list);
+    if (x != null){ jumpTo(p, q, x); return true; }
+  }
+  return false;
+}
+// 가려진 자리에 있거나, 맨 위 창이 바뀌면 펫 한 마리가 그 창으로 올라감
+let lastTop = null, nextTopCheck = 0;
+function topWinTick(){
+  if (now() < nextTopCheck) return;
+  nextTopCheck = now() + 700;
+  const list = platforms(), top = topWin(list);
+  const idle = p => p.plat && ['idle','sit','walk'].includes(p.state) && !p.eager && !p.chasing && !p.chase && !p.flee;
+  for (const p of pets){
+    if (!idle(p)) continue;
+    const q = list.find(o => o.id === p.plat);
+    if (q && coveredAt(q, p.x, list)){
+      // 창에 가려졌으면 맨 위 창이나 같은 발판의 보이는 자리로
+      const tgt = top && top.id !== p.plat ? top : q, x = freeSpot(tgt, p.x, list);
+      if (x != null){ jumpTo(p, tgt, x); say(p, '영차!', 800); }
+    }
+  }
+  if (!top || top.id === lastTop) return;
+  lastTop = top.id;
+  if (pets.some(p => p.plat === top.id || (p.jump && p.jump.id === top.id))) return;
+  const free = pets.filter(idle);
+  if (!free.length) return;
+  const p = free.reduce((a, b) => Math.abs(a.x - (top.x1+top.x2)/2) <= Math.abs(b.x - (top.x1+top.x2)/2) ? a : b);
+  const x = freeSpot(top, (top.x1 + top.x2)/2 + (Math.random()-0.5)*60, list);
+  if (x != null) setTimeout(() => { if (idle(p) && findPlat(top.id)) jumpTo(p, top, x); }, 350);
+}
+function hop(p, v=480){ if (!p.plat) return; p.vy = -v * p.S/4; p.vx = 0; p.plat = null; setState(p, 'happy', 99); }
+function decide(p){
+  p.eager = false;
+  if (p.full < 20 && Math.random() < 0.3) say(p, '배고파…', 1300);
+  const idleMs = now() - p.lastPoke, r = Math.random();
+  if (idleMs > 20000 && r < 0.5){ setState(p, 'sleep', 1e9); say(p, 'Zz', 0, true); return; }
+  if (r < 0.42){ p.dir = Math.random() < 0.5 ? -1 : 1; setState(p, 'walk', rnd(2, 6)); }
+  else if (r < 0.62) setState(p, 'sit', rnd(3, 7));
+  else if (r < 0.78) setState(p, 'idle', rnd(1.5, 3.5));
+  else if (!pickJump(p)) setState(p, 'walk', 3);
+}
+function wake(p, text='!'){ p.lastPoke = now(); if (p.state === 'sleep') setState(p, 'idle', 1.2); say(p, text, 1000); }
+function poke(p){
+  focus = p; refreshTop();
+  const wasAsleep = p.state === 'sleep', v = getLove(p.sp);
+  const sulk = !wasAsleep && v < 20 && Math.random() < 0.35;
+  if (sulk){ wake(p, '…흥'); p.dir = pointer.x >= p.x ? -1 : 1; }
+  else wake(p, wasAsleep ? '!' : v >= 80 ? '좋아♥' : '♪');
+  if (wasAsleep || sulk) return;
+  if (p.plat){ hop(p, 520); hearts(p, 1 + Math.floor(v/25)); }
+}
+function launch(app){
+  const w = Math.min(340, innerWidth*0.42), h = Math.min(220, innerHeight*0.3);
+  const x = 20 + Math.random()*(innerWidth - w - 40), y = 60 + Math.random()*(innerHeight*0.45 - 40);
+  const el = makeWindow(app, Math.round(x), Math.round(y), w, h, true);
+  // 가장 가까이 있는 한 마리가 새 창 위로 뛰어감
+  const free = pets.filter(p => p.plat && ['idle','sit','walk','sleep'].includes(p.state));
+  if (!free.length) return;
+  const p = free.reduce((a, b) => Math.abs(a.x - (x + w/2)) <= Math.abs(b.x - (x + w/2)) ? a : b);
+  setTimeout(() => {
+    wake(p, '!');
+    const q = findPlat(el.dataset.id);
+    if (q) setTimeout(() => { if (p.plat) jumpTo(p, q, (q.x1+q.x2)/2 + (Math.random()-0.5)*60); }, 450);
+  }, 350);
+}
+
+/* ---------- 호감도 (동물마다 따로, 0~100) ---------- */
+function dayKey(){ const d = new Date(); return d.getFullYear() + '-' + (d.getMonth()+1) + '-' + d.getDate(); }
+function addLove(p, n){
+  const sp = p.sp, before = levelOf(getLove(sp));
+  if (n > 0){
+    // 하루에 오를 수 있는 양을 넘으면 더 안 오름
+    if (saved.gain.day !== dayKey()) saved.gain = {day: dayKey()};
+    n = Math.min(n, LOVE_GAIN_DAY - (saved.gain[sp] || 0));
+    if (n <= 0) return 0;
+    saved.gain[sp] = (saved.gain[sp] || 0) + n;
+  }
+  const old = getLove(sp);
+  saved.love[sp] = Math.max(0, Math.min(100, old + n)); store();
+  n = saved.love[sp] - old;
+  const after = levelOf(getLove(sp));
+  if (after > before) setTimeout(() => { hearts(p, 7); say(p, `우리 이제 ${LEVELS[after][1]}!`, 1800); }, 900);
+  else if (after < before) setTimeout(() => say(p, '…서운해', 1500), 900);
+  refreshTop(); refreshLove();
+  return n;
+}
+// 쓰다듬기: 빠르게 3번 톡톡. 오르는 건 1분 30초에 한 번, 하루 한도 안에서만
+function stroke(p){
+  p.taps = []; p.lastPoke = now();
+  if (p.state === 'sleep') setState(p, 'idle', 1.2);
+  if (isGrumpy(p)){ say(p, '…흥', 900); return; }
+  hearts(p, 2);
+  const up = now() >= (p.nextStroke || 0) ? addLove(p, 1) : 0;
+  if (up > 0){ p.nextStroke = now() + STROKE_COOL; say(p, getLove(p.sp) >= 80 ? '쓰담쓰담… 좋아♥' : '쓰담쓰담…', 1300); }
+  else say(p, pick(['헤헤', '간지러워', '♪']), 900);
+}
+
+/* ---------- 간식 ---------- */
+const snackEl = document.getElementById('snack');
+let holding = null;
+const drops = [];
+function placeSnack(){
+  if (!holding) return;
+  const s = 8 * (focus ? focus.S : 2) * 0.75;
+  snackEl.style.width = snackEl.style.height = s + 'px';
+  snackEl.style.transform = `translate(${Math.round(pointer.x - s/2)}px, ${Math.round(pointer.y - s/2)}px)`;
+}
+function holdSnack(key){
+  holding = key; drawSnack(snackEl, key); snackEl.classList.add('show'); document.body.classList.add('feeding'); placeSnack();
+  for (const p of pets){
+    p.holdSaid = false; p.ahSaid = false;
+    if (p.state === 'sleep') continue;
+    if (eatsSnack(p, key)) say(p, p.stuffed || isGrumpy(p) ? '배불러…' : '킁킁?', 900);
+    if (p.stuffed) p.holdSaid = true;
+  }
+}
+function dropSnack(){ holding = null; snackEl.classList.remove('show'); document.body.classList.remove('feeding'); }
+function placeDrop(key, x, y){
+  if (drops.length >= 8){ drops.shift().el.remove(); }
+  const el = document.createElement('canvas'); el.width = el.height = 8; el.className = 'drop';
+  drawSnack(el, key); document.body.appendChild(el);
+  drops.push({key, el, x, y, vy:0, plat:null, relX:0, said:new Set()});
+}
+function dropsTick(dt){
+  const s = 8 * (focus ? focus.S : 2) * 0.75;
+  for (const d of drops){
+    if (d.plat){
+      const q = findPlat(d.plat);
+      if (!q || d.x < q.x1 - 2 || d.x > q.x2 + 2){ d.plat = null; d.vy = 0; } else { d.x = q.x1 + d.relX; d.y = q.y; }
+    }
+    if (!d.plat){
+      const prevY = d.y; d.vy += G * 0.5 * dt; d.y += d.vy*dt;
+      const land = platforms().filter(q => d.x >= q.x1 && d.x <= q.x2 && prevY <= q.y + 1 && d.y >= q.y).sort((a,b) => a.y - b.y)[0];
+      if (land){ d.y = land.y; d.plat = land.id; d.relX = d.x - land.x1; d.vy = 0; }
+      if (d.y > innerHeight){ d.y = innerHeight; d.plat = 'floor'; d.relX = d.x; }
+    }
+    d.el.style.width = d.el.style.height = s + 'px';
+    d.el.style.transform = `translate(${Math.round(d.x - s/2)}px, ${Math.round(d.y - s)}px)`;
+  }
+}
+function startEat(p, key){
+  p.hungryFed = p.full < 20;
+  p.lastPoke = now(); focus = p;
+  p.full = Math.min(100, p.full + SNACKS[key].fill);
+  if (p.full >= 100) p.stuffed = true;
+  setState(p, 'eat', 1.2);
+  say(p, '냠냠', 1100);
+  crumbs(p, SNACKS[key].crumb, 7);
+  addLove(p, p.hungryFed ? 2 : 1);
+}
+function angry(p){
+  p.lastPoke = now(); p.grumpyUntil = now() + 6000;
+  addLove(p, -4);
+  setState(p, 'angry', 1.5);
+  say(p, pick(['흥!', '배부르다니까!', '안 먹어!']), 1500);
+}
+function nearMouth(p, sz){
+  const mouthX = p.x + p.dir*sz.w*0.3;
+  return !!p.plat && Math.abs(pointer.x - mouthX) < sz.w*0.6 && pointer.y > p.y - sz.h*1.3 && pointer.y < p.y + sz.h*0.25;
+}
+function eat(p){
+  const key = holding;
+  p.dir = pointer.x >= p.x ? 1 : -1;
+  if (!eatsSnack(p, key)){
+    // 자기 간식이 아니면 고개를 돌림. 간식은 손에 그대로
+    p.dir *= -1; say(p, `그건 ${SPECIES[OWNER[key]]?.name || '다른 친구'} 거야`, 1500); return;
+  }
+  dropSnack();
+  if (p.stuffed || isGrumpy(p)){ placeDrop(key, pointer.x, pointer.y); angry(p); return; }   // 억지로 먹이면 쳐내고 화냄
+  startEat(p, key);
+}
+
+/* ---------- 배고픔: 커서 물기 ---------- */
+const fakeCur = document.getElementById('fakeCur');
+function hungryTick(p, st, sz){
+  if (p.full > HUNGRY || p.stuffed || now() < p.nextBite || now() < biteCool || (biter && biter !== p) || pointer.x < 0 || pointer.y < TOPY){ p.chasing = false; return false; }
+  if (st === 'sleep'){ wake(p, '꼬르륵…'); return true; }
+  if (!p.chasing){ p.chasing = true; say(p, getLove(p.sp) >= 80 ? '배고파~ 놀아줘!' : '배고파! 내놔!', 1300); }
+  const dx = pointer.x - p.x;
+  p.dir = dx >= 0 ? 1 : -1;
+  if (Math.abs(dx) < sz.w*0.6 && pointer.y > p.y - sz.h*3.2 && pointer.y < p.y + 6){ bite(p); return true; }
+  const under = platforms().filter(q => pointer.x >= q.x1 && pointer.x <= q.x2 && q.y >= pointer.y - 4).sort((a, b) => a.y - b.y)[0];
+  if (under && under.id !== p.plat){
+    if (now() > p.nextHop){ p.nextHop = now() + 1500; jumpTo(p, under, Math.min(under.x2 - 10, Math.max(under.x1 + 10, pointer.x - p.dir*sz.w*0.3))); }
+    return true;
+  }
+  if (Math.abs(dx) < sz.w*0.6){ if (st === 'walk') setState(p, 'idle', 0.6); return true; }   // 커서가 너무 높음: 밑에서 기다림
+  p.state = 'walk'; p.timer = 0.3; p.eager = true;
+  return true;
+}
+function bite(p){
+  biter = p; p.chasing = false; p.lastPoke = now(); p.tug = 0;
+  const v = getLove(p.sp);
+  setState(p, 'bite', v >= 80 ? 2.5 : v < 20 ? 6 : 4.5);
+  document.body.classList.add('bitten'); fakeCur.classList.add('show');
+  say(p, '앙!', 900);
+}
+function releaseBite(p, text, loveDelta=0){
+  if (biter === p){ biter = null; document.body.classList.remove('bitten'); fakeCur.classList.remove('show'); }
+  const v = getLove(p.sp);
+  biteCool = now() + BITE_COOL;   // 쿨타임은 모두 같이 돎
+  p.nextBite = now() + BITE_COOL;
+  if (text) say(p, text, 1300);
+  if (loveDelta) addLove(p, loveDelta);
+}
+// 물려 있는 동안 창·Dock 클릭을 막음 (메뉴 막대·메뉴·펫은 그대로)
+const bittenBlock = e => {
+  if (!biter) return;
+  if (e.target.closest && (e.target.closest('.menubar') || e.target.closest('.petmenu') || e.target.closest('.pet'))) return;
+  e.preventDefault(); e.stopPropagation();
+  if (e.type === 'pointerdown') say(biter, pick(['앙!', '안 놔!', '으르릉']), 700);
+};
+addEventListener('pointerdown', bittenBlock, true); addEventListener('click', bittenBlock, true);
+let lastTug = null;
+addEventListener('pointermove', e => {
+  pointer = {x:e.clientX, y:e.clientY}; placeSnack();
+  if (!biter || MAC){ lastTug = null; return; }   // 맥 앱은 커서를 입으로 끌어가고, 앱이 흔든 거리를 알려 줌
+  // 마우스를 마구 흔들면 놓침 (줄다리기)
+  if (lastTug) biter.tug += Math.hypot(e.clientX - lastTug.x, e.clientY - lastTug.y);
+  lastTug = {x:e.clientX, y:e.clientY}; biter.tugFlash = 0.12;
+});
+
+/* ---------- 친구끼리 ---------- */
+const calm = p => p.plat && ['idle','sit','walk'].includes(p.state) && !p.eager && !p.chasing && !p.chase && !p.flee;
+const TAG_LINES = {
+  'cat>hamster': ['냥냥! 잡았다~', '찍?! 살려줘!'],
+  'cat>duck': ['꽥꽥이 잡아라~', '꽥?!'],
+  default: ['술래잡기 하자!', '잡아 봐~!']
+};
+function startTag(a, b, t=5){
+  const lines = TAG_LINES[a.sp + '>' + b.sp] || TAG_LINES.default;
+  a.chase = b; b.flee = a; a.tagT = b.tagT = t;
+  say(a, lines[0], 1300); setTimeout(() => { if (b.flee === a) say(b, lines[1], 1200); }, 600);
+}
+function endTag(a, b, caught){
+  a.chase = null; b.flee = null; a.eager = b.eager = false;
+  if (caught){ say(b, '잡혔다!', 1200); setTimeout(() => { hop(a); say(a, '내가 이겼다!', 1300); }, 300); }
+  else { setState(a, 'sit', 2); setState(b, 'sit', 2); say(a, '헥헥…', 1000); }
+}
+function social(a, b, sz){
+  const pair = [a.sp, b.sp].sort().join('+');
+  const opts = ['greet', 'greet', 'tag'];
+  if (a.sp === 'frog') opts.push('leap', 'leap');
+  if (pair === 'duck+frog') opts.push('sing', 'sing');
+  if (a.sp === 'cat' && (b.sp === 'hamster' || b.sp === 'duck')) opts.push('tag', 'tag');
+  if (a.sp === 'hamster') opts.push('share');
+  const kind = pick(opts);
+  a.dir = b.x >= a.x ? 1 : -1; b.dir = -a.dir;
+  if (kind === 'greet'){
+    // 마주 보고 인사
+    setState(a, 'idle', 2.2); setState(b, 'idle', 2.2);
+    say(a, VOICE[a.sp], 1100);
+    setTimeout(() => { say(b, VOICE[b.sp], 1100); if (Math.random() < 0.5){ hearts(a, 1); hearts(b, 1); } }, 700);
+  } else if (kind === 'tag'){
+    startTag(a, b);
+  } else if (kind === 'leap'){
+    // 개구리 넘기: 앞 친구를 폴짝 뛰어넘음
+    const q = findPlat(a.plat);
+    if (!q) return;
+    const tx = Math.min(q.x2 - sz.w*0.4, Math.max(q.x1 + sz.w*0.4, b.x + a.dir*sz.w*1.3));
+    say(a, '개굴~ 폴짝!', 1100); jumpTo(a, q, tx);
+    setTimeout(() => say(b, '?!', 900), 350);
+  } else if (kind === 'sing'){
+    // 오리와 개구리는 같이 노래하며 콩콩
+    say(a, '♪', 1000); hop(a, 300);
+    setTimeout(() => { say(b, '♬', 1000); hop(b, 300); }, 450);
+    setTimeout(() => { say(a, '♪♪', 1000); hop(a, 300); }, 900);
+  } else if (kind === 'share'){
+    // 햄스터가 볼에서 해바라기씨를 꺼내 줌 (받은 친구는 먹지 않고 신기해함)
+    setState(a, 'sit', 2); setState(b, 'idle', 2);
+    say(a, '이거 봐!', 1100); crumbs(a, '#3a3330', 3);
+    setTimeout(() => say(b, b.sp === 'hamster' ? '찍찍!' : '우와', 1000), 700);
+  }
+}
+function socialTick(){
+  const t = now();
+  for (const a of pets){
+    const sa = size(a);
+    // 걷다가 친구랑 부딪히면 돌아섬
+    if (a.state === 'walk' && !a.eager && a.plat){
+      for (const b of pets) if (b !== a && b.plat === a.plat && Math.abs(b.x - a.x) < sa.w*0.7 && Math.sign(b.x - a.x) === a.dir){ a.dir *= -1; break; }
+    }
+    if (t < a.nextSocial || !calm(a)) continue;
+    // 옆에서 자는 친구가 있으면 같이 잠
+    const sleeper = pets.find(b => b !== a && b.state === 'sleep' && b.plat === a.plat && Math.abs(b.x - a.x) < sa.w*3);
+    if (sleeper && Math.random() < 0.4){ a.nextSocial = t + rnd(15000, 25000); a.dir = sleeper.x >= a.x ? 1 : -1; setState(a, 'sleep', 1e9); say(a, 'Zz', 0, true); continue; }
+    const b = pets.find(b => b !== a && calm(b) && t >= b.nextSocial && b.plat === a.plat && Math.abs(b.x - a.x) < sa.w*3.5);
+    if (!b){ if (t > a.nextSocial + 4000) a.nextSocial = t + rnd(3000, 6000); continue; }
+    a.nextSocial = b.nextSocial = t + rnd(12000, 25000);
+    a.lastPoke = b.lastPoke = t;
+    social(a, b, sa);
+  }
+}
+function tagTick(p, dt, sz){
+  if (p.chase){
+    const b = p.chase;
+    p.tagT -= dt;
+    if (p.tagT <= 0 || !p.plat || !b.plat || b.plat !== p.plat){ endTag(p, b, false); return; }
+    p.dir = b.x >= p.x ? 1 : -1; p.state = 'walk'; p.timer = 0.3; p.eager = true;
+    if (Math.abs(b.x - p.x) < sz.w*0.55){ endTag(p, b, true); }
+  }
+  if (p.flee && p.plat){ const a = p.flee; p.dir = p.x >= a.x ? 1 : -1; p.state = 'walk'; p.timer = 0.3; p.eager = true; }
+}
+
+/* ---------- 한 마리의 배부름·간식 찾기 ---------- */
+function foodTick(p, dt, sz){
+  p.full = Math.max(0, p.full - FULL_DECAY*dt);
+  if (p.full >= 100) p.stuffed = true;
+  else if (p.stuffed && p.full < FULL_OK){ p.stuffed = false; if (p.state !== 'sleep') say(p, '배가 좀 꺼졌어', 1200); }
+  if (p.full <= 0){ p.starveT += dt; if (p.starveT > 180){ p.starveT = 0; addLove(p, -1); } } else p.starveT = 0;
+  if (!p.plat || p.chase || p.flee) return;
+  const st = p.state;
+  if (!['idle','sit','walk','sleep'].includes(st)) return;
+  const fullNow = p.stuffed || isGrumpy(p);
+  if (holding && eatsSnack(p, holding)){
+    const dx = pointer.x - p.x;
+    const nearY = pointer.y > p.y - sz.h*3.2 && pointer.y < p.y + sz.h*0.6;
+    const dist = Math.hypot(dx, pointer.y - (p.y - sz.h*0.5));
+    if (st === 'sleep'){ if (dist < sz.w*4 && !fullNow) wake(p, '킁킁?'); return; }
+    if (nearMouth(p, sz) && !fullNow){
+      // 입가에 오면 입 벌리고 기다림. 먹는 건 클릭했을 때
+      p.dir = dx >= 0 ? 1 : -1;
+      if (st === 'walk'){ p.eager = false; setState(p, 'idle', 1); } else p.timer = Math.max(p.timer, 0.5);
+      if (!p.ahSaid){ p.ahSaid = true; say(p, '아~', 1500); }
+      return;
+    }
+    if (fullNow){
+      if (dist < 300){ p.dir = dx >= 0 ? -1 : 1; if (!p.holdSaid){ p.holdSaid = true; say(p, isGrumpy(p) ? '흥' : '배불러…', 1200); } }
+      if (st === 'walk' && p.eager){ p.eager = false; setState(p, 'sit', 2); }
+      return;
+    }
+    if (Math.abs(dx) < 420) p.dir = dx >= 0 ? 1 : -1;
+    if (nearY && Math.abs(dx) > sz.w*0.5 && Math.abs(dx) < 420){ p.state = 'walk'; p.timer = 0.3; p.eager = true; }
+    else if (st === 'walk' && p.eager){ p.eager = false; setState(p, 'idle', 1.5); }
+    return;
+  }
+  // 놓아 둔 자기 간식 찾아가기
+  const mine = drops.filter(d => d.plat && eatsSnack(p, d.key));
+  if (!mine.length){ if (!hungryTick(p, st, sz)) greetTick(p, st, sz); return; }
+  const far = d => Math.abs(d.x - p.x) + Math.abs(d.y - p.y)*1.5;
+  const target = mine.reduce((a, b) => far(a) <= far(b) ? a : b);
+  if (fullNow){
+    if (!target.said.has(p) && st !== 'sleep' && far(target) < 600){ target.said.add(p); p.dir = target.x >= p.x ? 1 : -1; say(p, isGrumpy(p) ? '흥' : '배불러…', 1200); }
+    return;
+  }
+  if (st === 'sleep'){ if (far(target) < 360) wake(p, '킁킁?'); return; }
+  const dx = target.x - p.x;
+  if (target.plat === p.plat){
+    p.dir = dx >= 0 ? 1 : -1;
+    if (Math.abs(dx) < sz.w*0.45){ drops.splice(drops.indexOf(target), 1); target.el.remove(); startEat(p, target.key); return; }
+    p.state = 'walk'; p.timer = 0.3; p.eager = true;
+  } else if (now() > p.nextHop){
+    const q = findPlat(target.plat);
+    if (q){ p.nextHop = now() + 1500; jumpTo(p, q, Math.min(q.x2 - 10, Math.max(q.x1 + 10, target.x - Math.sign(dx || 1)*sz.w*0.35))); }
+  }
+}
+// 호감도가 높으면 가끔 커서에게 반갑게 다가옴
+function greetTick(p, st, sz){
+  if (getLove(p.sp) < 50 || st !== 'idle' || pointer.y < TOPY || now() < (p.nextGreet || 0)) return;
+  p.nextGreet = now() + rnd(9000, 18000);
+  if (Math.random() > 0.5) return;
+  const dx = pointer.x - p.x;
+  if (Math.abs(dx) < sz.w*1.2 || Math.abs(dx) > 500 || Math.abs(pointer.y - p.y) > sz.h*4) return;
+  p.dir = dx >= 0 ? 1 : -1; setState(p, 'walk', Math.min(2.5, Math.abs(dx)/(55*1.8*p.S/4))); p.eager = true; say(p, '♥', 900);
+}
+
+/* ---------- 클릭 / 끌어서 옮기기 (펫마다) ---------- */
+function bindPet(p){
+  const el = p.el;
+  el.addEventListener('pointerdown', e => {
+    pointer = {x:e.clientX, y:e.clientY};
+    if (holding && p.state !== 'jump' && p.state !== 'fall'){ eat(p); return; }
+    if (e.button === 2){ e.preventDefault(); openMenuAt(p); return; }
+    if (p.state === 'bite'){ setState(p, 'idle', 0.5); releaseBite(p, '칫'); }
+    focus = p; refreshTop();
+    el.setPointerCapture(e.pointerId);
+    macDrag = true;
+    const sx = e.clientX, sy = e.clientY; let held = false;
+    const move = ev => {
+      if (!held && Math.hypot(ev.clientX - sx, ev.clientY - sy) > 5){
+        held = true; p.plat = null; p.jump = null; p.swing = 0; p.swingV = 0; p.holdVx = 0; p.holdT = 0; p.shake = 0; p.shakeDir = 0; p.shakeX = ev.clientX; p.dizzyPending = false;
+        if (p.chase) endTag(p, p.chase, false); if (p.flee) endTag(p.flee, p, false);
+        setState(p, 'held', 99); el.classList.add('held'); wake(p, '?!');
+      }
+      if (held){
+        // 커서가 머리 꼭대기를 잡은 것처럼 펫이 커서 아래에 매달림
+        const t = now(), dtm = Math.max(8, t - (p.lastMove || t - 16));
+        p.holdVx = p.holdVx*0.5 + (ev.clientX - p.x) / dtm * 1000 * 0.5;
+        // 흔들기 세기: 좌우 방향이 바뀔 때마다 1씩 쌓이고, 가만히 있으면 줄어듦
+        const mdx = ev.clientX - p.shakeX;
+        if (Math.abs(mdx) > p.S*3){ const d = Math.sign(mdx); if (d !== p.shakeDir){ if (p.shakeDir) p.shake += 1; p.shakeDir = d; } p.shakeX = ev.clientX; }
+        p.lastMove = t;
+        p.x = ev.clientX; p.y = ev.clientY + size(p).h*1.02;
+      }
+    };
+    const up = () => {
+      el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up);
+      el.classList.remove('held'); macDrag = false;
+      if (held){
+        p.vy = -60 * p.S/4; p.vx = Math.max(-420, Math.min(420, (p.holdVx || 0)*0.35)); setState(p, 'fall', 99);
+        if (p.shake >= 3) addLove(p, -2);                 // 잡고 흔들면 호감도 -2 (어지러워지면 착지 때 -2 더)
+        else if ((p.holdT || 0) > 3) addLove(p, -1);      // 오래 들고 있어도 -1
+        p.dizzyPending = p.shake >= DIZZY_AT;
+      }
+      else tap(p);
+    };
+    el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
+  });
+  el.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); poke(p); } });
+}
+// 한 번 누르면 잠깐 기다렸다가 메뉴, 빠르게 이어서 누르면 쓰다듬기
+function tap(p){
+  const t = now();
+  p.taps = (p.taps || []).filter(x => t - x < STROKE_GAP*STROKE_TAPS);
+  const last = p.taps[p.taps.length - 1];
+  if (last && t - last > STROKE_GAP) p.taps = [];
+  p.taps.push(t);
+  clearTimeout(p.menuTimer);
+  if (p.taps.length >= STROKE_TAPS){ stroke(p); return; }
+  focus = p; refreshTop();
+  if (p.taps.length === 1) say(p, p.state === 'sleep' ? '!' : '?', 500);
+  p.menuTimer = setTimeout(() => { if (p.taps.length === 1 && pets.includes(p)){ p.taps = []; poke(p); openMenuAt(p); } }, 420);
+}
+
+// 간식을 든 채로 빈 곳을 클릭하면 그 자리에 놓음. 자기 간식인 펫 입가면 먹임 (그 클릭은 창·Dock에 전달하지 않음)
+addEventListener('click', e => {
+  if (!holding) return;
+  if (e.target.closest && (e.target.closest('.pet') || petMenu.contains(e.target) || petBtn.contains(e.target) || snackMenu.contains(e.target) || snackBtn.contains(e.target))) return;
+  e.preventDefault(); e.stopPropagation();
+  pointer = {x:e.clientX, y:e.clientY};
+  const mouth = pets.find(p => eatsSnack(p, holding) && ['idle','sit','walk'].includes(p.state) && nearMouth(p, size(p)));
+  if (mouth){ eat(mouth); return; }
+  const key = holding; dropSnack(); placeDrop(key, e.clientX, e.clientY);
+  const owner = pets.find(p => eatsSnack(p, key));
+  if (owner && owner.state !== 'sleep' && !owner.stuffed && !isGrumpy(owner)) say(owner, '!', 700);
+}, true);
+
+/* ---------- 어지러움: 들고 마구 흔들면 착지 후 비틀비틀 ---------- */
+function landed(p){
+  if (!p.dizzyPending) return;
+  p.dizzyPending = false; p.shake = 0;
+  setState(p, 'dizzy', 3.5); p.dizzyT = 0;
+  say(p, pick(['어질어질…', '@_@ 빙글빙글…', '세상이 돌아…']), 2200);
+  addLove(p, -2);
+}
+function dizzyTick(p, dt, sz){
+  p.dizzyT += dt; p.timer -= dt;
+  // 제자리에서 휘청휘청: 좌우로 조금씩 밀림
+  if (!reduce){ p.relX += Math.sin(p.dizzyT*5) * 22 * (p.S/4) * dt; if (Math.random() < dt*1.5) p.dir *= -1; }
+  if (p.timer <= 0){ p.stars.classList.remove('show'); setState(p, 'sit', 1.5); say(p, '휴… 이제 괜찮아', 1300); }
+}
+/* ---------- 한 마리 한 프레임 ---------- */
+function tickPet(p, dt, t){
+  p.S = scaleOf(p);
+  const sz = size(p);
+  p.stepT += dt; if (p.stepT > 0.16){ p.stepT = 0; p.step = !p.step; }
+  p.tailT += dt; if (p.tailT > 0.45){ p.tailT = 0; p.tail = !p.tail; }
+  p.blinkT -= dt; const blink = p.blinkT < 0.14; if (p.blinkT < 0) p.blinkT = rnd(2.5, 5.5);
+
+  // 서 있는 발판 따라가기 (창을 끌면 같이 이동)
+  if (p.plat){
+    const q = findPlat(p.plat);
+    if (!q || p.x < q.x1 - 2 || p.x > q.x2 + 2){ p.plat = null; p.vy = 0; setState(p, 'fall', 99); }
+    else { if (p.relX == null) p.relX = p.x - q.x1; p.x = q.x1 + p.relX; p.y = q.y; }
+  }
+  tagTick(p, dt, sz);
+  foodTick(p, dt, sz);
+  if (p.state === 'eat'){
+    p.timer -= dt;
+    if (p.timer <= 0){
+      if (p.stuffed){ setState(p, 'sit', 3); hearts(p, 1); say(p, '꺼억… 배불러', 1600); }
+      else { hop(p, 600); hearts(p, 4); say(p, '맛있어!', 1300); }
+    }
+  }
+  if (p.state === 'angry'){
+    p.timer -= dt;
+    if (p.timer <= 0){ p.dir = pointer.x >= p.x ? -1 : 1; setState(p, 'walk', 1.8); p.eager = true; }
+  }
+  if (p.state === 'bite'){
+    p.timer -= dt;
+    if (holding){ setState(p, 'idle', 0.5); releaseBite(p, '앗 간식!'); }
+    else if (p.tug > 2600){ releaseBite(p, '으앙!', -1); p.plat = null; p.vy = -380*p.S/4; p.vx = -p.dir*150*p.S/4; setState(p, 'fall', 99); }
+    else if (p.timer <= 0){ setState(p, 'sit', 1.2); releaseBite(p, p.full <= HUNGRY ? '배고프다고…' : '헤헤', p.full <= HUNGRY ? -2 : 0); }
+  }
+  if (biter === p && p.state !== 'bite') releaseBite(p);
+  if (p.state === 'dizzy') dizzyTick(p, dt, sz);
+  const st = p.state;
+  if (st === 'bite'){
+    // 커서를 문 채로 발판 위를 이리저리 뛰어다님 (떨어지지 않음)
+    const q = findPlat(p.plat);
+    if (!q) setState(p, 'fall', 99);
+    else {
+      if (Math.random() < dt*0.9) p.dir *= -1;
+      p.relX += p.dir * (reduce ? 30 : 120) * (p.S/4) * dt;
+      const lo = sz.w*0.3, hi = q.x2 - q.x1 - sz.w*0.3;
+      if (p.relX < lo){ p.relX = lo; p.dir = 1; } else if (p.relX > hi){ p.relX = hi; p.dir = -1; }
+    }
+  }
+  if (st === 'walk'){
+    const speed = (reduce ? 25 : 55) * (p.eager ? 1.8 : 1) * (p.S/4);
+    p.relX += p.dir * speed * dt;
+    const q = findPlat(p.plat);
+    if (q){
+      const nx = q.x1 + p.relX;
+      if (nx < q.x1 + sz.w*0.3 || nx > q.x2 - sz.w*0.3){
+        if (q.id === 'floor' || p.eager || Math.random() < 0.6){ p.dir *= -1; p.relX = Math.min(q.x2 - q.x1 - sz.w*0.3, Math.max(sz.w*0.3, p.relX)); }
+        else { p.x = nx + p.dir*sz.w*0.4; p.plat = null; p.vy = 0; setState(p, 'fall', 99); }
+      }
+    }
+  }
+  if ((st === 'idle' || st === 'sit') && Math.abs(pointer.x - p.x) < 180 && Math.abs(pointer.y - p.y) < 220 && !holding) p.dir = pointer.x >= p.x ? 1 : -1;
+  if (st === 'jump' && p.jump){
+    const j = p.jump, q = findPlat(j.id);
+    if (!q){ p.jump = null; setState(p, 'fall', 99); }
+    else {
+      j.t += dt; const k = Math.min(1, j.t / j.T);
+      const tx = q.x1 + j.relX, ty = q.y;
+      const lift = (j.sy + ty)/2 - (Math.min(j.sy, ty) - 70 * p.S/4);
+      p.x = j.sx + (tx - j.sx)*k;
+      p.y = j.sy + (ty - j.sy)*k - lift*4*k*(1-k);
+      if (k >= 1){ p.jump = null; p.plat = q.id; p.relX = p.x - q.x1; setState(p, 'sit', 0.35); }
+    }
+  }
+  if (st === 'fall' || st === 'happy'){
+    const prevY = p.y;
+    p.vy += G * p.S/4 * dt; p.y += p.vy*dt; p.x += p.vx*dt;
+    if (p.vy > 0){
+      const pl = platforms(), land = pl.filter(q => p.x >= q.x1 && p.x <= q.x2 && prevY <= q.y + 1 && p.y >= q.y && !coveredAt(q, p.x, pl)).sort((a,b) => a.y - b.y)[0];
+      if (land){ if (p.vy > 260*p.S/4) p.squashT = 0.22; p.y = land.y; p.plat = land.id; p.relX = p.x - land.x1; p.vy = 0; p.vx = 0; setState(p, st === 'happy' ? 'idle' : 'sit', st === 'happy' ? 0.8 : 0.5); landed(p); }
+    }
+    if (p.y > innerHeight){ if (p.vy > 260*p.S/4) p.squashT = 0.22; p.vx = 0; p.y = innerHeight; p.plat = 'floor'; p.relX = p.x; setState(p, 'sit', 0.5); landed(p); }
+  }
+  // 걷기·뛰어다니기로 바뀐 relX를 이번 프레임 위치에 반영
+  if (p.plat){ const q = findPlat(p.plat); if (q) p.x = q.x1 + p.relX; }
+  p.x = Math.min(innerWidth - sz.w*0.3, Math.max(sz.w*0.3, p.x));
+  if (p.plat) p.relX = p.x - (findPlat(p.plat)?.x1 ?? 0);
+
+  if (!['held','jump','fall','happy','sleep','eat','angry','bite','dizzy'].includes(p.state)){
+    p.timer -= dt; if (p.timer <= 0) decide(p);
+  }
+  if (p.state !== 'sleep' && p.bubble.classList.contains('zz')) p.bubble.classList.remove('show', 'zz');
+
+  // 그리기
+  const pose = p.state === 'fall' ? 'jump' : p.state === 'eat' ? (p.step ? 'happy' : 'sit') : p.state === 'angry' ? (p.step ? 'held' : 'idle') : p.state === 'bite' ? 'walk' : p.state === 'dizzy' ? 'sit' : p.state;
+  render(p.canvas, p.sp, pose, p.step, p.tail, blink && (pose === 'idle' || pose === 'sit' || pose === 'walk'));
+  p.el.style.width = sz.w + 'px'; p.el.style.height = sz.h + 'px';
+  p.tugFlash = Math.max(0, (p.tugFlash || 0) - dt);
+  const jit = (p.state === 'angry' || (p.state === 'bite' && p.tugFlash > 0)) && !reduce ? Math.round((Math.random()-0.5)*p.S) : 0;
+  p.el.style.transform = `translate(${Math.round(p.x - sz.w/2) + jit}px, ${Math.round(p.y - sz.h)}px)`;
+  p.el.style.zIndex = p.state === 'held' ? 44 : 40;
+  if (p.state === 'bite'){
+    // 커서 꼬리를 입에 물고, 화살표 끝은 앞쪽을 향함
+    const mx = p.x + p.dir*sz.w*0.42 + jit, my = p.y - sz.h*0.5, wig = reduce ? 0 : Math.sin(t/80)*10;
+    fakeCur.style.transform = `translate(${Math.round(mx - 7)}px, ${Math.round(my - 20)}px) rotate(${(p.dir > 0 ? 95 : -55) + wig}deg)`;
+  }
+  const angerOn = p.state === 'angry' || (isGrumpy(p) && p.state === 'walk' && p.eager);
+  p.anger.classList.toggle('show', angerOn);
+  if (angerOn){ const a = 7*p.S*0.8; p.anger.style.width = p.anger.style.height = a + 'px';
+    p.anger.style.transform = `translate(${Math.round(p.x - p.dir*sz.w*0.35 - a/2)}px, ${Math.round(p.y - sz.h*1.05 - a/2)}px)`; }
+  if (p.state === 'held'){
+    // 흔들리는 추처럼: 옮기는 속도 반대쪽으로 기울고, 멈추면 천천히 흔들리다 가라앉음
+    p.holdT = (p.holdT || 0) + dt;
+    p.shake = Math.max(0, p.shake - dt*1.2);
+    if (p.shake >= DIZZY_AT && !p.shakeSaid){ p.shakeSaid = true; say(p, pick(['으아아 그만~', '어지러워!', '흔들지 마~']), 1200); }
+    if (p.shake < 2) p.shakeSaid = false;
+    p.holdVx = (p.holdVx || 0) * Math.pow(0.02, dt);
+    const target = Math.max(-38, Math.min(38, p.holdVx * 0.045)) + (reduce ? 0 : Math.sin(p.holdT*3.1) * 4);
+    p.swingV = ((p.swingV || 0) + (target - (p.swing || 0)) * 22 * dt) * Math.pow(0.08, dt);
+    p.swing = (p.swing || 0) + p.swingV * dt * 10;
+    const bob = reduce ? 0 : Math.sin(p.holdT*6) * p.S*0.6;
+    p.canvas.style.transform = `translateY(${bob}px) rotate(${p.swing}deg) scaleX(${p.dir})`;
+  } else if (p.state === 'dizzy'){
+    // 비틀비틀 기울고, 머리 위로 별 3개가 빙글빙글 돎
+    const wob = reduce ? 0 : Math.sin(p.dizzyT*6) * 12;
+    p.canvas.style.transform = `rotate(${wob}deg) scaleX(${p.dir})`;
+  } else {
+    p.squashT = Math.max(0, (p.squashT || 0) - dt);
+    const sq = reduce ? 0 : Math.sin(Math.min(1, p.squashT/0.22) * Math.PI) * 0.18;
+    p.canvas.style.transform = `scaleX(${p.dir * (1 + sq)}) scaleY(${1 - sq})`;
+  }
+  p.stars.classList.toggle('show', p.state === 'dizzy');
+  if (p.state === 'dizzy'){
+    const d = Math.max(3, Math.round(p.S*1.2)), cx = p.x, cy = p.y - sz.h*1.02, rx = sz.w*0.38, ry = sz.h*0.12;
+    p.stars.style.setProperty('--d', d + 'px');
+    [...p.stars.children].forEach((st, i) => {
+      const a = (reduce ? 0 : p.dizzyT*5) + i*Math.PI*2/3;
+      st.style.transform = `translate(${Math.round(cx + Math.cos(a)*rx - d/2)}px, ${Math.round(cy + Math.sin(a)*ry - d/2)}px)`;
+      st.style.opacity = Math.sin(a) < 0 ? 0.55 : 1;   // 머리 뒤로 갈 때 살짝 흐리게
+    });
+  }
+  // 공중에 있으면 아래 발판에 그림자: 높을수록 작고 옅게
+  let shY = p.y, shK = 1, shO = 1;
+  if (!p.plat){
+    const below = platforms().filter(q => p.x >= q.x1 && p.x <= q.x2 && q.y >= p.y - 1).sort((a,b) => a.y - b.y)[0];
+    if (below){ const gap = below.y - p.y; shY = below.y; shK = Math.max(0.3, 1 - gap/(sz.h*8)); shO = Math.max(0.12, 0.85 - gap/(sz.h*10)); }
+    else shO = 0;
+  }
+  p.shadow.style.opacity = shO;
+  p.shadow.style.width = sz.w*0.55*shK + 'px';
+  p.shadow.style.transform = `translate(${Math.round(p.x - sz.w*0.275*shK)}px, ${Math.round(shY - 4)}px)`;
+  p.bubble.style.left = (p.x + p.dir*sz.w*0.2) + 'px';
+  p.bubble.style.top = (p.y - sz.h*(p.state === 'sleep' ? 0.55 : 0.95)) + 'px';
+}
+
+/* ---------- 매 프레임 ---------- */
+let last = now(), saveT = 0, awayT = 0;
+function tick(t){
+  const dt = Math.min(0.05, (t - last)/1000); last = t;
+  placeSnack();
+  socialTick();
+  topWinTick();
+  for (const p of pets) tickPet(p, dt, t);
+  dropsTick(dt);
+  refreshGauge();
+  if (MAC) macState();
+  saveT += dt;
+  awayT = (typeof awayT === 'number' ? awayT : 0) + dt; if (awayT > 1){ awayT = 0; awayTick(); }
+  if (saveT > 10){ saveT = 0; for (const p of pets) saved.full[p.sp] = {v: Math.round(p.full*10)/10, t: Date.now()}; store(); }
+  requestAnimationFrame(tick);
+}
+addEventListener('pagehide', () => { for (const p of pets) saved.full[p.sp] = {v: p.full, t: Date.now()}; store(); });
+
+/* ---------- 메뉴 막대: 간식 ---------- */
+const snackBtn = document.getElementById('snackBtn'), snackMenu = document.getElementById('snackMenu'), snackList = document.getElementById('snackList');
+let gaugeShown = '';
+function refreshGauge(){
+  const p = focus;
+  const pct = p ? Math.round(p.full) : 0, key = (p ? p.sp : '') + pct + (p && p.stuffed ? 's' : '');
+  if (key === gaugeShown) return; gaugeShown = key;
+  const g = document.getElementById('gauge');
+  g.firstElementChild.style.width = pct + '%'; g.setAttribute('aria-valuenow', pct);
+  g.setAttribute('aria-label', p ? `${SPECIES[p.sp].name} 배부름` : '배부름');
+  g.classList.toggle('full', !!(p && p.stuffed));
+  document.getElementById('pct').textContent = p ? pct + '%' : '';
+  // 다 넣어 두면 빈 막대와 숫자 자리를 아예 숨김
+  g.hidden = !p; document.getElementById('pct').hidden = !p;
+  refreshTop(); gaugeShown = key;   // refreshTop이 비워 둔 값을 다시 채워 매 프레임 다시 그리지 않게
+  if (petMenu.classList.contains('show')) refreshSnacks();
+}
+function refreshSnacks(){
+  drawSnack(snackBtn.querySelector('canvas'), (focus && FAV[focus.sp]) || 'seed');
+  snackList.innerHTML = '';
+  for (const key of Object.keys(SNACKS)){
+    const ownerSp = OWNER[key], p = pets.find(q => q.sp === ownerSp);
+    const b = document.createElement('button'); b.setAttribute('role', 'menuitem');
+    const state = p ? (p.stuffed ? `배불러 ${Math.round(p.full)}%` : `배부름 ${Math.round(p.full)}%`) : `넣어 둠 · ${Math.round(awayFull(ownerSp))}%`;
+    b.innerHTML = `<canvas width="8" height="8"></canvas><span>${SNACKS[key].name}<br><span style="color:#888;font-size:11.5px">${esc(SPECIES[ownerSp].name)} 간식 · +${SNACKS[key].fill}%</span></span><span class="fav" style="color:${p ? (p.stuffed ? '#e0457b' : '#666') : '#aaa'};font-weight:600">${state}</span>`;
+    drawSnack(b.querySelector('canvas'), key);
+    b.addEventListener('click', e => { e.stopPropagation(); closeAllMenus(); pointer = {x:e.clientX, y:e.clientY}; holdSnack(key); });
+    snackList.appendChild(b);
+  }
+}
+snackBtn.addEventListener('click', e => {
+  e.stopPropagation();
+  const r = snackBtn.getBoundingClientRect(); snackMenu.style.left = Math.max(8, Math.min(innerWidth - 270, r.left)) + 'px';
+  refreshSnacks();
+  const on = snackMenu.classList.toggle('show'); snackBtn.setAttribute('aria-expanded', on);
+});
+document.getElementById('dropSnack').addEventListener('click', e => { e.stopPropagation(); dropSnack(); closeAllMenus(); });
+document.getElementById('hungryTest').addEventListener('click', () => {
+  biteCool = 0;
+  for (const p of pets){ p.full = 10; p.stuffed = false; p.grumpyUntil = 0; p.nextBite = now() + rnd(0, 4000); wake(p, '꼬르륵…'); }
+  for (const sp of ['hamster', 'cat', 'duck', 'frog']) if (!saved.out.includes(sp)){ saved.full[sp] = {v: 0, t: Date.now()}; popBlock[sp] = 0; }
+  store();
+  closeAllMenus();
+});
+addEventListener('keydown', e => { if (e.key === 'Escape' && holding) dropSnack(); });
+addEventListener('contextmenu', e => {
+  if (holding){ e.preventDefault(); dropSnack(); return; }
+  if (MAC || (e.target.closest && e.target.closest('.pet'))) e.preventDefault();
+});
+addEventListener('pointerdown', e => { const path = e.composedPath(); if (!path.includes(snackMenu) && !path.includes(snackBtn)){ snackMenu.classList.remove('show'); snackBtn.setAttribute('aria-expanded', false); } }, true);
+
+/* ---------- 메뉴 막대: 친구들 (꺼내기·이름·색·호감도·크기) ---------- */
+const petBtn = document.getElementById('petBtn'), petMenu = document.getElementById('petMenu');
+const list = document.getElementById('speciesList'), sizes = document.getElementById('sizes');
+let selSp = saved.out[0] || 'hamster';   // 메뉴에서 이름·색을 고치는 동물
+// 메뉴 막대에 보일 동물: 꺼내 둔 친구 중 호감도가 가장 높은 동물 (다 넣어 뒀으면 전체 중에서)
+function topSp(){
+  const pool = pets.length ? pets.map(p => p.sp) : Object.keys(SPECIES).filter(k => k !== 'custom' || SPECIES.custom.img);
+  return pool.reduce((a, b) => getLove(b) > getLove(a) ? b : a, pool[0] || 'hamster');
+}
+function topText(sp){
+  const p = pets.find(q => q.sp === sp);
+  return p ? Math.round(p.full) + '%' : '';
+}
+function refreshTop(){
+  const sp = topSp();
+  render(petBtn.querySelector('canvas'), sp, 'idle');
+  petBtn.querySelector('canvas').hidden = false;
+  document.getElementById('petName').textContent = topText(sp);
+  document.getElementById('loveTop').textContent = '';
+  petBtn.title = `${SPECIES[sp].name} ♥${Math.round(getLove(sp))}`;
+  gaugeShown = '';
+  macBar();
+}
+setInterval(refreshTop, 2000);
+function refreshLove(){
+  const v = Math.round(getLove(selSp)), i = levelOf(v);
+  document.getElementById('loveLab').textContent = `${SPECIES[selSp].name} 호감도 ♥ ${v} · ${LEVELS[i][1]}`;
+  const bar = document.getElementById('loveBar'); bar.firstElementChild.style.width = v + '%'; bar.setAttribute('aria-valuenow', v);
+}
+function refreshMenu(){
+  refreshTop();
+  list.innerHTML = '';
+  for (const key of Object.keys(SPECIES)){
+    if (key === 'custom' && !SPECIES.custom.img) continue;
+    const out = saved.out.includes(key);
+    const row = document.createElement('div'); row.className = 'prow';
+    const b = document.createElement('button'); b.className = 'pick';
+    b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', key === selSp);
+    b.innerHTML = `<canvas width="24" height="20"></canvas><span>${esc(SPECIES[key].name)} <span style="color:#888">· ${SPECIES[key].kind}</span></span><span class="love" style="margin-left:auto;text-align:right">♥${Math.round(getLove(key))}<br><span style="color:#888;font-weight:500">${Math.round(out ? (pets.find(q => q.sp === key)?.full ?? 0) : awayFull(key))}%</span></span>`;
+    b.querySelector('canvas').dataset.sp = key; render(b.querySelector('canvas'), key, 'idle');
+    b.title = '이름·색 고치기';
+    b.addEventListener('click', e => { e.stopPropagation(); selSp = key; refreshMenu(); });
+    const t = document.createElement('button'); t.className = 'out'; t.setAttribute('aria-pressed', out);
+    t.textContent = out ? '꺼냄' : '넣음'; t.setAttribute('aria-label', `${SPECIES[key].name} ${out ? '넣기' : '꺼내기'}`);
+    t.addEventListener('click', e => {
+      e.stopPropagation();
+      if (out) saved.out = saved.out.filter(s => s !== key);
+      else saved.out.push(key);
+      selSp = key; syncOut();
+      const p = pets.find(q => q.sp === key); if (p){ focus = p; wake(p, '안녕!'); refreshTop(); }
+    });
+    row.append(b, t); list.appendChild(row);
+  }
+  const all = document.getElementById('allOut');
+  all.textContent = saved.out.length >= 4 ? '모두 넣기' : '모두 꺼내기';
+  // 고르고 있는 동물의 이름·색
+  const nameIn = document.getElementById('nameIn');
+  document.getElementById('editLab').textContent = `${SPECIES[selSp].kind} 이름·색`;
+  if (document.activeElement !== nameIn){ nameIn.value = SPECIES[selSp].name; nameIn.placeholder = SPECIES[selSp].name0; }
+  const colors = document.getElementById('colors'); colors.innerHTML = '';
+  if (SPECIES[selSp].c0){
+    const cur = saved.colors[selSp] || '';
+    [['', '기본색'], ['#f2b46d', '귤색'], ['#f6d36b', '노랑'], ['#8ad36b', '연두'], ['#8fc8ff', '하늘'], ['#c6a3ff', '보라'], ['#ff9fc0', '분홍'], ['#9a9aa6', '회색'], ['#5a4a42', '초코']].forEach(([col, label]) => {
+      const b = document.createElement('button'); b.className = 'sw' + (col ? '' : ' def'); b.title = label; b.setAttribute('aria-label', label);
+      b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', col === cur);
+      if (col) b.style.background = col; b.dataset.col = col;
+      b.addEventListener('click', e => { e.stopPropagation(); setColor(col); });
+      colors.appendChild(b);
+    });
+    const pk = document.createElement('input'); pk.type = 'color'; pk.title = '직접 고르기'; pk.setAttribute('aria-label', '색 직접 고르기');
+    pk.value = cur || SPECIES[selSp].c0.b;
+    pk.addEventListener('input', () => setColor(pk.value, true));
+    pk.addEventListener('click', e => e.stopPropagation());
+    colors.appendChild(pk);
+  } else colors.innerHTML = '<span style="color:#888;font-size:12px">직접 그린 그림은 그 색 그대로예요</span>';
+  refreshLove();
+  sizes.innerHTML = '';
+  [['작게',0.035],['보통',0.05],['크게',0.065]].forEach(([tx, k]) => {
+    const b = document.createElement('button'); b.textContent = tx;
+    b.setAttribute('role', 'menuitemradio'); b.setAttribute('aria-checked', k === K);
+    b.addEventListener('click', e => { e.stopPropagation(); K = k; saved.k = k; store(); refreshMenu(); });
+    sizes.appendChild(b);
+  });
+}
+function refreshRows(){ list.querySelectorAll('canvas').forEach((c, i) => { const k = c.dataset.sp; if (k) render(c, k, 'idle'); }); }
+function setColor(col, live){
+  if (col) saved.colors[selSp] = col; else delete saved.colors[selSp];
+  paint(selSp, col); store();
+  if (live){ refreshTop(); refreshRows(); document.querySelectorAll('#colors .sw').forEach(b => b.setAttribute('aria-checked', 'false')); return; }   // 색 고르는 중에는 메뉴를 다시 그리지 않음
+  // 메뉴를 다시 그리지 않고 고른 색 표시만 바꿈
+  document.querySelectorAll('#colors .sw').forEach(b => b.setAttribute('aria-checked', (b.dataset.col || '') === (col || '')));
+  const pk = document.querySelector('#colors input[type=color]'); if (pk && col) pk.value = col;
+  refreshTop(); refreshRows();
+  const p = pets.find(q => q.sp === selSp); if (p) wake(p, '♪');
+}
+document.getElementById('allOut').addEventListener('click', e => {
+  e.stopPropagation();
+  if (saved.out.length >= 4) saved.out = [];
+  else { for (const sp of ['hamster', 'cat', 'duck', 'frog']) if (!saved.out.includes(sp)) saved.out.push(sp); }
+  syncOut();
+  for (const p of pets) wake(p, VOICE[p.sp]);
+});
+const nameIn = document.getElementById('nameIn');
+nameIn.addEventListener('input', () => {
+  const v = nameIn.value.trim();
+  SPECIES[selSp].name = v || SPECIES[selSp].name0;
+  if (v) saved.names[selSp] = v; else delete saved.names[selSp];
+  store(); refreshTop();
+});
+nameIn.addEventListener('change', () => { refreshMenu(); const p = pets.find(q => q.sp === selSp); if (p) say(p, `나는 ${SPECIES[selSp].name}!`, 1400); });
+nameIn.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Enter') nameIn.blur(); });
+nameIn.addEventListener('click', e => e.stopPropagation());
+
+// 내 캐릭터 만들어 보내기: 규격 안내, 템플릿·예시 PNG 받기, 메일 보내기
+const guide = document.getElementById('guide');
+const POSES = [['idle', false], ['walk', false], ['walk', true], ['sit', false], ['sleep', false], ['jump', false], ['held', false], ['happy', false]];
+function sheetCanvas(sp){
+  const c = document.createElement('canvas'); c.width = GW*8; c.height = GH;
+  const g = c.getContext('2d'), one = document.createElement('canvas');
+  POSES.forEach(([pose, step], i) => {
+    if (sp) { render(one, sp, pose, step); g.drawImage(one, i*GW, 0); }
+    else { g.fillStyle = i % 2 ? '#e4e4e8' : '#f1f1f4'; g.fillRect(i*GW, 0, GW, GH); }
+  });
+  return c;
+}
+function openGuide(){
+  const ex = document.getElementById('sheetEx'), g = ex.getContext('2d');
+  g.clearRect(0, 0, ex.width, ex.height); g.drawImage(sheetCanvas('hamster'), 0, 0);
+  dlMsg.textContent = '';
+  const body = '안녕하세요! 블록 펫 캐릭터를 보내요.\n\n이름:\n어떤 동물(또는 캐릭터)인지:\n좋아하는 간식:\n\n※ 192×20px PNG 파일을 첨부해 주세요.';
+  document.getElementById('mailGo').href = 'mailto:schoolmin04@gmail.com?subject=' + encodeURIComponent('[블록 펫] 내 캐릭터 보내요') + '&body=' + encodeURIComponent(body);
+  petMenu.classList.remove('show'); petBtn.setAttribute('aria-expanded', false);
+  guide.classList.add('show'); document.getElementById('guideX').focus();
+}
+// 템플릿/예시 PNG 받기: 보는 화면이 파일 저장을 허락할 때만 버튼이 보여요
+const dlMsg = document.getElementById('dlMsg');
+let downloads = null;
+const DL_NOTE = { declined: '저장을 취소했어요.', rate_limited: '잠시 후 다시 눌러 주세요.', host_unavailable: '이 앱에서는 저장할 수 없어요. 컴퓨터 브라우저에서 열어 주세요.' };
+function sheetBlob(sp){ return new Promise(ok => sheetCanvas(sp).toBlob(ok, 'image/png')); }
+async function saveSheet(sp, filename){
+  if (MAC){ macPost({type:'file', name: filename, data: sheetCanvas(sp).toDataURL('image/png')}); return; }   // 맥 앱: 다운로드 폴더에 저장
+  if (!downloads) return;
+  dlMsg.textContent = '';
+  try {
+    const data = await sheetBlob(sp);
+    await downloads.save({ filename, data });
+    dlMsg.textContent = filename + ' 저장했어요.';
+  } catch (e) {
+    dlMsg.textContent = DL_NOTE[e && e.code] || '지금은 저장할 수 없어요.';
+    if (e && ['unavailable','not_granted','capability_disabled','capability_removed','host_unavailable'].includes(e.code)) { tplDl.hidden = exDl.hidden = true; }
+  }
+}
+const tplDl = document.getElementById('tplDl'), exDl = document.getElementById('exDl');
+tplDl.addEventListener('click', () => saveSheet(null, 'block-pet-template-192x20.png'));
+exDl.addEventListener('click', () => saveSheet('hamster', 'block-pet-example-hamster.png'));
+if (window.claude && typeof window.claude.use === 'function') {
+  window.claude.use('downloads').then(d => { downloads = d; if (d) tplDl.hidden = exDl.hidden = false; }).catch(() => {});
+}
+document.getElementById('guideBtn').addEventListener('click', e => { e.stopPropagation(); openGuide(); });
+document.getElementById('guideX').addEventListener('click', () => guide.classList.remove('show'));
+addEventListener('keydown', e => { if (e.key === 'Escape') guide.classList.remove('show'); });
+addEventListener('pointerdown', e => { if (guide.classList.contains('show') && !e.composedPath().includes(guide)) guide.classList.remove('show'); }, true);
+petBtn.addEventListener('click', e => {
+  e.stopPropagation(); if (focus) selSp = focus.sp; refreshMenu(); refreshSnacks();
+  petMenu.style.top = '';
+  if (!MAC){ const r = petBtn.getBoundingClientRect(); petMenu.style.left = Math.max(8, Math.min(innerWidth - petMenu.offsetWidth - 8, r.right - 262)) + 'px'; }
+  const on = petMenu.classList.toggle('show'); petBtn.setAttribute('aria-expanded', on);
+});
+function closeAllMenus(){
+  petMenu.classList.remove('show'); snackMenu.classList.remove('show');
+  petBtn.setAttribute('aria-expanded', false); snackBtn.setAttribute('aria-expanded', false);
+}
+// 펫을 누르면 그 펫 옆에 통합 메뉴가 열림 (친구·간식·이름·색·호감도·크기)
+function openMenuAt(p){
+  focus = p; selSp = p.sp;
+  refreshMenu(); refreshSnacks();
+  guide.classList.remove('show'); snackMenu.classList.remove('show');
+  petMenu.classList.add('show'); petBtn.setAttribute('aria-expanded', true);
+  const r = p.el.getBoundingClientRect(), w = petMenu.offsetWidth, h = petMenu.offsetHeight;
+  let x = r.right + 8; if (x + w > innerWidth - 8) x = r.left - w - 8;
+  x = Math.max(8, Math.min(innerWidth - w - 8, x));
+  const y = Math.max(6, Math.min(innerHeight - h - 6, r.bottom - h));
+  petMenu.style.left = Math.round(x) + 'px'; petMenu.style.top = Math.round(y) + 'px';
+  if (MAC) macBarX = Math.round(r.left + r.width/2);
+}
+// 메뉴는 안에서 무엇을 눌러도 열려 있고, 메뉴 바깥(배경화면·창·펫)을 누를 때만 닫힘
+addEventListener('pointerdown', e => { const path = e.composedPath(); if (!path.includes(petMenu) && !path.includes(petBtn)){ petMenu.classList.remove('show'); petBtn.setAttribute('aria-expanded', false); } }, true);
+document.getElementById('noteX').addEventListener('click', () => document.getElementById('note').remove());
+const clock = document.getElementById('clock');
+const tickClock = () => { const d = new Date(); clock.textContent = d.toLocaleTimeString('ko-KR', {hour:'numeric', minute:'2-digit'}); };
+tickClock(); setInterval(tickClock, 10000);
+
+/* ---------- 맥 앱 연결 ---------- */
+// 메뉴 막대 아이콘: 픽셀 그대로 키운 PNG
+function bigIcon(draw, w, h, k){
+  const s = document.createElement('canvas'); s.width = w; s.height = h; draw(s);
+  const b = document.createElement('canvas'); b.width = w*k; b.height = h*k;
+  const g = b.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(s, 0, 0, w*k, h*k);
+  return b.toDataURL('image/png');
+}
+function macBar(){
+  if (!MAC) return;
+  const sp = topSp();
+  const msg = {type:'bar', petText: topText(sp), tip: `${SPECIES[sp].name} ♥${Math.round(getLove(sp))}`};
+  const iconKey = sp + (saved.colors[sp] || '');
+  if (iconKey !== macIconKey){
+    macIconKey = iconKey;
+    msg.petIcon = bigIcon(c => render(c, sp, 'idle'), GW, GH, 2);
+  }
+  const key = JSON.stringify(msg);
+  if (key === macBarKey) return;
+  macBarKey = key; macPost(msg);
+}
+// 매 프레임: 클릭을 받을 곳(펫·열린 메뉴)과, 커서를 물었으면 입 위치를 앱에 알려 줌
+function macState(){
+  const hit = [];
+  const add = r => { if (r.width > 0 && r.height > 0) hit.push([r.left, r.top, r.width, r.height].map(Math.round)); };
+  for (const p of pets) add(p.el.getBoundingClientRect());
+  for (const m of [petMenu, snackMenu, guide]) if (m.classList.contains('show')) add(m.getBoundingClientRect());
+  const capture = !!holding || !!biter || macDrag;   // 간식을 들었거나 물렸거나 펫을 끄는 중이면 화면 전체 클릭을 받음
+  let bite = null;
+  if (biter){ const sz = size(biter); bite = [Math.round(biter.x + biter.dir*sz.w*0.42), Math.round(biter.y - sz.h*0.5)]; }
+  const key = JSON.stringify([hit, capture, bite]);
+  if (key === macState.last) return;
+  macState.last = key; macPost({type:'state', hit, capture, bite});
+}
+function closeMenus(){
+  petMenu.classList.remove('show'); snackMenu.classList.remove('show'); guide.classList.remove('show');
+  petBtn.setAttribute('aria-expanded', false); snackBtn.setAttribute('aria-expanded', false);
+}
+if (MAC){
+  window.__mac = {
+    ptr(x, y){ pointer = {x, y}; placeSnack(); },
+    wins(list, barX){ macWins = Array.isArray(list) ? list : []; if (typeof barX === 'number') macBarX = barX; },
+    tug(d){ if (biter){ biter.tug += d; biter.tugFlash = 0.12; } },
+    menu(which, x){
+      const m = petMenu;
+      macBarX = x;
+      snackMenu.classList.remove('show'); guide.classList.remove('show');
+      petBtn.click();
+      if (m.classList.contains('show')) m.style.left = Math.round(Math.max(8, Math.min(innerWidth - m.offsetWidth - 8, x - m.offsetWidth/2))) + 'px';
+    },
+    saveNow(){ for (const p of pets) saved.full[p.sp] = {v: p.full, t: Date.now()}; store(); },
+    outside(){ closeMenus(); },
+    saved(name){ dlMsg.textContent = `다운로드 폴더에 ${name} 파일을 저장했어요.`; },
+  };
+  tplDl.hidden = exDl.hidden = false;
+  const quit = document.getElementById('quitBtn'); quit.hidden = false;
+  document.getElementById('keyNote').hidden = false;
+  const upd = document.getElementById('updBtn'); upd.hidden = false;
+  if (typeof window.__macVersion === 'string') upd.textContent = `업데이트 확인 (지금 v${window.__macVersion})`;
+  upd.addEventListener('click', e => { e.stopPropagation(); closeAllMenus(); macPost({type:'update'}); });
+  quit.addEventListener('click', e => {
+    e.stopPropagation();
+    for (const p of pets) saved.full[p.sp] = {v: p.full, t: Date.now()};
+    store(); macPost({type:'quit'});
+  });
+  document.getElementById('mailGo').addEventListener('click', e => { e.preventDefault(); macPost({type:'open', url: e.currentTarget.href}); });
+  nameIn.addEventListener('focus', () => macPost({type:'key'}));
+}
+
+syncOut();
+requestAnimationFrame(tick);
+if (MAC){ macBar(); macPost({type:'ready'}); }
+}
+</script>
+</body>
+</html>

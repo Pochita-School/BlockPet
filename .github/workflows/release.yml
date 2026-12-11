@@ -1,0 +1,35 @@
+# v로 시작하는 태그(예: v0.3.0)를 올리면 깃허브의 맥에서 앱을 만들어
+# Releases에 BlockPet-0.3.0.zip 으로 올려 줘요. 앱의 "업데이트" 버튼이 이 zip을 받아요.
+name: Release
+
+on:
+  push:
+    tags: ['v*.*.*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 앱 만들기
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $VER" Info.plist
+          bash build.sh
+          lipo -archs build/BlockPet.app/Contents/MacOS/BlockPet
+          mkdir -p dist
+          ditto -c -k --keepParent build/BlockPet.app "dist/BlockPet-$VER.zip"
+
+      - name: 릴리스 올리기
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER="${GITHUB_REF_NAME#v}"
+          NOTES="release-notes/$GITHUB_REF_NAME.md"
+          [ -f "$NOTES" ] || NOTES=/dev/null
+          gh release create "$GITHUB_REF_NAME" "dist/BlockPet-$VER.zip" \
+            --title "블록 펫 $GITHUB_REF_NAME" --notes-file "$NOTES"
