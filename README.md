@@ -64,7 +64,7 @@ bash release.sh 0.3.0
 ```
 
 3. `dist/BlockPet-0.3.0.zip`이 생겨요. 깃허브 저장소 → **Releases** → **Draft a new release** → 태그 `v0.3.0` → zip을 끌어다 놓고 **Publish release**.
-   더 쉬운 방법: `Info.plist` 버전을 올리고 `release-notes/v0.3.0.md`에 바뀐 점을 적은 뒤 `v0.3.0` 태그를 올리면, 깃허브가 맥에서 알아서 만들어 Releases에 올려 줘요 (`.github/workflows/release.yml`).
+   더 쉬운 방법: `Info.plist` 버전을 올리고 `release-notes/v0.3.0.md`에 바뀐 점을 적은 뒤 Releases에서 `v0.3.0` 릴리스를 발행하면, 깃허브가 맥에서 알아서 만들어 그 릴리스에 zip을 붙여 줘요 (`.github/workflows/release.yml`).
 4. 이미 앱을 쓰는 사람들은 다음에 앱을 켤 때 업데이트 창을 보게 돼요.
 
 처음 받는 사람은 zip을 풀고 `BlockPet.app`을 응용 프로그램 폴더로 옮긴 뒤, 우클릭 → 열기 (안 되면 시스템 설정 → 개인정보 보호 및 보안 → **그래도 열기**). 서명비를 내지 않은 무료 배포라서 처음 한 번은 이 경고가 떠요.
